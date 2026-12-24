@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Olo Desktop</title>
+<style>
+body { margin:0; background:#18202a; color:white; font:16px system-ui }
+main { height:100dvh }
+p { position:absolute; top:40%; width:100%; text-align:center }
+</style>
+<main></main><p>Connecting to Olo…</p>
+<script type="module">
+import RFB from '/core/rfb.js';
+const message = document.querySelector('p');
+const key = location.hash.slice(1);
+if (!key) {
+    message.textContent = 'Open the private link printed by scripts/start.';
+} else {
+    const client = new RFB(document.querySelector('main'), 'ws://' + location.host + '/rfb',
+                           {wsProtocols: ['olo-' + key]});
+    client.scaleViewport = true;
+    client.resizeSession = false;
+    client.addEventListener('connect', () => { message.hidden = true; client.focus(); });
+    client.addEventListener('disconnect', () => {
+        message.hidden = false;
+        message.textContent = 'Disconnected. Close other clients and reload to reconnect.';
+    });
+}
+</script>
+</html>

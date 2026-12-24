@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+state=${XDG_RUNTIME_DIR:?}/chimera-olo-vnc
+assets=$state/assets
+mkdir "$assets"
+cd "$assets"
+apk fetch python-websockets=17.4-r1
+apk extract --no-chown python-websockets-17.4-r1.apk
+curl -fsSL https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v1.6.0 -o novnc.tar.gz
+echo '5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa  novnc.tar.gz' | sha256sum -c -
+tar xzf novnc.tar.gz
+cd - >/dev/null
+export PYTHONPATH="$assets/usr/lib/python3.15/site-packages"
+python3 -B - "$state" "$assets/noVNC-1.6.0" <<'PY'
+import subprocess, sys
+from pathlib import Path
+state = Path(sys.argv[1])
+with (state / "web.log").open("w") as log:
+    p = subprocess.Popen([sys.executable, "-B", "scripts/gateway.py", sys.argv[2]],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+(state / "pid").write_text(str(p.pid))
+PY
+for i in {1..50}; do
+    if [[ -s $state/url ]]; then cat "$state/url"; exit 0; fi
+    sleep 0.1
+done
+cat "$state/web.log" >&2
+exit 1

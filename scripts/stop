@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+state=${XDG_RUNTIME_DIR:?}/chimera-olo-vnc
+[[ -d $state && ! -L $state ]] || exit 0
+if [[ -s $state/pid ]]; then
+    pid=$(cat "$state/pid")
+    if [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] && grep -aq 'scripts/gateway.py' "/proc/$pid/cmdline"; then
+        kill "$pid"
+    fi
+fi
+if [[ -s $state/id ]]; then
+    id=$(cat "$state/id")
+    [[ $id =~ ^[0-9a-f]{64}$ ]]
+    podman stop --ignore "$id"
+fi
+rm -rf -- "$state"

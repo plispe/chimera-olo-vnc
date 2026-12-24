@@ -2,7 +2,11 @@
 
 Run a headless [Olo desktop](https://github.com/plispe/olo/tree/chimera-linux) on Chimera Linux with rootless Podman. The desktop uses its own Wayland compositor and Mesa software rendering. No host GPU or display socket is needed.
 
-**Current status** · The container smoke test starts Deskbar, Tracker and Terminal and reads a 1280 × 800 frame through a private WayVNC socket. Input works in a separate host test with a custom client. Authenticated network access and a persistent desktop for standard VNC clients are still in development.
+## Interactive preview on Chimera Linux
+
+Build the image below once. Run `scripts/start` on a Chimera amd64 host with rootless Podman, Python 3.15, apk, curl and tar. Open the private link printed by the script in a browser on the same host. Retrieve it again with `cat "$XDG_RUNTIME_DIR/chimera-olo-vnc/url"`. Treat the full link as a password. Close the tab to disconnect. Reopen the link to resume. Run `scripts/stop` to discard the desktop and its temporary files.
+
+The gateway serves noVNC 1.6.0 on 127.0.0.1:6080 and verifies the WebSocket origin and a random session key. One client can connect at a time. Local RFB 3.8 clients with Unix socket support can use `$XDG_RUNTIME_DIR/chimera-olo-vnc/client.sock` instead. No TCP VNC port is open. The container has no network. The host downloads web assets separately at startup. The preview supports a US keymap, a fixed display and raw frames. Clipboard, remote access and full keyboard layout support remain open.
 
 ## Try the container
 

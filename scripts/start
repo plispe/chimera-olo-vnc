@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+state=${XDG_RUNTIME_DIR:?}/chimera-olo-vnc
+mkdir "$state" || { echo "Session directory exists. Check scripts/stop first." >&2; exit 1; }
+mkdir "$state/exchange"
+cp scripts/session.sh "$state/exchange/session.sh"
+podman run -d --name chimera-olo-vnc --rm --init --network none --read-only --cap-drop=ALL \
+    --security-opt=no-new-privileges --tmpfs /tmp:rw,mode=1777,size=256m \
+    --userns=keep-id:uid=1000,gid=1000 -v "$state/exchange:/exchange:rw" \
+    --entrypoint /bin/sh localhost/chimera-olo-vnc:probe /exchange/session.sh > "$state/id"
+for i in {1..150}; do
+    [[ ! -f $state/exchange/ready ]] || break
+    sleep 0.1
+done
+[[ -f $state/exchange/ready ]] || { podman logs chimera-olo-vnc; exit 1; }
+scripts/web-start
