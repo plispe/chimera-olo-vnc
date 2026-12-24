@@ -2,6 +2,11 @@
 # Host diagnostic only. Never use an inherited Wayland display.
 set -euo pipefail
 umask 077
+case ${1:-} in
+    ""|--rfb|--input-check) ;;
+    *) echo "Usage: scripts/probe [--rfb|--input-check]" >&2; exit 2 ;;
+esac
+probe_dir=$(cd "$(dirname "$0")" && pwd)
 cd "${OLO_SRC:-$(dirname "$0")/../../olo}"
 root=$PWD/target/chimera-local
 export CARGO_TARGET_DIR=$root/build OLO_DATA=$root/data
@@ -33,3 +38,40 @@ for name in "$display" "$direct"; do
     grep -E "^interface: '(wl_(output|seat|shm)|ext_.*(capture|copy).*|zwlr_(screencopy|virtual_pointer).*|zwp_virtual_keyboard.*)'" "$TSESSION_DIR/$name.info" || true
 done
 if command -v wayvnc >/dev/null; then wayvnc --version; fi
+if [[ -n ${1:-} ]]; then
+    export WAYLAND_DISPLAY=$direct
+    export HOME="$TSESSION_DIR/home" XDG_CONFIG_HOME="$TSESSION_DIR/config"
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME"
+    if [[ $1 == --input-check ]]; then
+        # A startup check only. No listener survives the timeout.
+        timeout -k 2 4 wayvnc -C /dev/null -u -R -v "$TSESSION_DIR/input.sock"
+        exit 0
+    fi
+    sock=$TSESSION_DIR/view.sock
+    wayvnc -C /dev/null -u -d -R -v "$sock" > "$TSESSION_DIR/wayvnc.log" 2>&1 &
+    pid=$!
+    cleanup() {
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" || true
+        ts stop probe
+    }
+    trap cleanup EXIT
+    for i in {1..50}; do
+        [[ ! -S $sock ]] || break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    [[ -S $sock ]] || { cat "$TSESSION_DIR/wayvnc.log"; exit 1; }
+    sleep 1
+    ts shot probe "$TSESSION_DIR/before-reference.png"
+    timeout 12 /usr/bin/python3 "$probe_dir/rfb.py" "$sock" "$TSESSION_DIR/before.png" "$TSESSION_DIR/before-reference.png"
+    ts run probe "$CARGO_TARGET_DIR/debug/olo-deskcalc"
+    sleep 2
+    ts ipc probe '{"type":"list_windows"}' | grep -F 'olo.deskcalc' >/dev/null
+    ts shot probe "$TSESSION_DIR/after-reference.png"
+    timeout 12 /usr/bin/python3 "$probe_dir/rfb.py" "$sock" "$TSESSION_DIR/after.png" "$TSESSION_DIR/after-reference.png"
+    if cmp -s "$TSESSION_DIR/before.png" "$TSESSION_DIR/after.png"; then
+        echo "No frame change" >&2
+        exit 1
+    fi
+fi
