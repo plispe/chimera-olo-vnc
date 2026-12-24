@@ -28,4 +28,8 @@ RUN llvm-strip --strip-all /out/bin/*
 FROM runtime-deps AS runtime
 COPY --from=builder /out/ /opt/olo/
 ENV PATH="/opt/olo/bin:${PATH}" OLO_DATA=/opt/olo/data
+COPY --chmod=755 scripts/session.sh /opt/olo/session.sh
+# scripts/start mounts a private host directory here.
+RUN install -d -o 1000 -g 1000 -m 700 /exchange
 USER 1000:1000
+ENTRYPOINT ["/opt/olo/session.sh"]

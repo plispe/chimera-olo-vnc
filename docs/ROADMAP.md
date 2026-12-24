@@ -28,17 +28,17 @@ Build Olo from source for linux/amd64 and isolate runtime files from build tools
 
 ## [03 · Isolated session](https://github.com/plispe/chimera-olo-vnc/milestone/3)
 
-Run one private desktop without host services. A headless image starts and serves browser frames. Reliable restart and failure recovery remain open.
+Run one private desktop without host services. A headless image starts and serves browser frames. `scripts/test-lifecycle` covers restart and failure recovery.
 
 | Issue | Depends on |
 | --- | --- |
 | [#10 Set up an unprivileged user and private directories](https://github.com/plispe/chimera-olo-vnc/issues/10) | #9 |
 | [#11 Start headless Olo with Deskbar and Tracker · verified](https://github.com/plispe/chimera-olo-vnc/issues/11) | #10 |
-| [#12 Handle startup order, signals and shutdown](https://github.com/plispe/chimera-olo-vnc/issues/12) | #11 |
+| [#12 Keep the desktop and gateway alive across stop, restart and reconnect](https://github.com/plispe/chimera-olo-vnc/issues/12) | #11 |
 
 ## [04 · Local VNC access](https://github.com/plispe/chimera-olo-vnc/milestone/4)
 
-Provide authenticated access through noVNC and a native client. The current preview works on loopback. Restart recovery and authentication remain open.
+Provide authenticated access through noVNC and a native client. The current preview works on loopback. Authentication remains open.
 
 | Issue | Depends on |
 | --- | --- |
@@ -53,8 +53,8 @@ Serve a loopback noVNC preview from host-side assets. Production asset packaging
 
 | Issue | Depends on |
 | --- | --- |
-| [#17 Test native WebSocket transport with noVNC · complete](https://github.com/plispe/chimera-olo-vnc/issues/17) | #16 |
-| [#18 Package an optional browser profile](https://github.com/plispe/chimera-olo-vnc/issues/18) | #17 |
+| [#17 Test native WebSocket transport with noVNC · complete](https://github.com/plispe/chimera-olo-vnc/issues/17) | #5 |
+| [#18 Package an optional browser profile](https://github.com/plispe/chimera-olo-vnc/issues/18) | #16, #17 |
 
 ## [06 · Operations and maintenance](https://github.com/plispe/chimera-olo-vnc/milestone/6)
 

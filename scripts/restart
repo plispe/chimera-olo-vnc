@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Replace the desktop with a fresh one behind the same private link.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/lib.sh
+take_lock
+[[ ! -L $state ]] || { echo "$state is a symlink" >&2; exit 1; }
+remove_container
+stop_gateway
+exec 9>&-
+exec scripts/start

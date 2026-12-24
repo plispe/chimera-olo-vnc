@@ -1,18 +1,48 @@
 #!/usr/bin/env bash
+# Start the session, or repair whichever half of it has stopped.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
-state=${XDG_RUNTIME_DIR:?}/chimera-olo-vnc
-mkdir "$state" || { echo "Session directory exists. Check scripts/stop first." >&2; exit 1; }
+source scripts/lib.sh
+take_lock
+[[ ! -L $state ]] || { echo "$state is a symlink" >&2; exit 1; }
+
+if container_running && [[ -f $state/exchange/ready ]]; then
+    if gateway_pid >/dev/null && [[ -s $state/url ]]; then
+        cat "$state/url"
+        exit 0
+    fi
+    echo "Desktop is running. Starting its gateway again." >&2
+    stop_gateway
+    exec scripts/web-start
+fi
+
+if container_exists || [[ -d $state ]]; then
+    echo "Clearing a session that is no longer running." >&2
+    remove_container
+    stop_gateway
+fi
+mkdir -p "$state"
+rm -rf -- "$state/exchange"
 mkdir "$state/exchange"
-cp scripts/session.sh "$state/exchange/session.sh"
-podman run -d --name chimera-olo-vnc --rm --init --network none --read-only --cap-drop=ALL \
+
+fail() {
+    podman logs "$name" >&2 2>/dev/null || true
+    remove_container || true
+    stop_gateway
+    rm -rf -- "$state"
+    echo "The session did not start. Its log is above." >&2
+    exit 1
+}
+# No automatic removal: the log of a failed session has to survive it.
+podman run -d --name "$name" --init --network none --read-only --cap-drop=ALL \
     --security-opt=no-new-privileges --tmpfs /tmp:rw,mode=1777,size=256m \
     --userns=keep-id:uid=1000,gid=1000 -v "$state/exchange:/exchange:rw" \
-    --entrypoint /bin/sh localhost/chimera-olo-vnc:probe /exchange/session.sh > "$state/id"
-for i in {1..150}; do
+    "$image" 9>&- > "$state/id" || fail
+for i in {1..200}; do
     [[ ! -f $state/exchange/ready ]] || break
+    (( i % 10 )) || container_running || fail
     sleep 0.1
 done
-[[ -f $state/exchange/ready ]] || { podman logs chimera-olo-vnc; exit 1; }
-scripts/web-start
+[[ -f $state/exchange/ready ]] || fail
+scripts/web-start || fail

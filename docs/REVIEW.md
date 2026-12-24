@@ -27,7 +27,21 @@ Close the browser tab or viewer to disconnect. The desktop continues running. Re
 scripts/stop
 ```
 
-Do not use `podman restart` for this preview. The container is started with automatic removal. `scripts/start` and `scripts/stop` manage the container and its temporary state together.
+## Lifecycle
+
+| Event | Result |
+| --- | --- |
+| `scripts/start` again | Prints the same link. Starts the gateway again if it had stopped. |
+| `scripts/restart` | New desktop, same link. An open browser tab reconnects by itself. |
+| `podman restart chimera-olo-vnc` | New desktop behind the same gateway and link. |
+| Viewer or tab closes | The desktop keeps running. |
+| WayVNC or the compositor crashes | Both are started again. Open programs survive. |
+| `olo-session` or `olo-bus` ends | The container exits with status 1. The gateway leaves after about 20 seconds. Read `podman logs chimera-olo-vnc`, then run `scripts/start`. |
+| `scripts/stop` | Removes the container, gateway, link and state. Safe to repeat. |
+
+There is no automatic restart policy. A session that ended keeps its container and log until the next start or stop. The session never locks or blanks, because its account has no password. A host logout has not been tested. The test covers a container removed behind the scripts.
+
+`scripts/test-lifecycle` checks these cases in separate sessions on ports 6181 to 6184. It takes about 30 seconds and leaves the default session alone. Set `OLO_NAME` and `OLO_PORT` to run another session yourself.
 
 ## What the preview verifies
 
@@ -35,4 +49,4 @@ The container starts Olo at 1280 × 800 with software rendering, Deskbar, Tracke
 
 The preview is for local evaluation. It has no password prompt beyond possession of the private URL. Keep port 6080 on loopback. Do not forward it to another interface. Input currently supports a fixed display and a US keymap. Clipboard and authenticated remote access are outside this preview.
 
-The container image digest used in the initial smoke test was `sha256:e1f5337b155604e32e4d550bc122c061fc806f43ef104dbdecd1d2c379dca3f3`. The private noVNC gateway and persistent start scripts are host-side changes after that image build.
+The image published as `docker.io/petrpliska/chimera-olo-vnc:probe` on 2026-12-24 has the digest `sha256:e998332944d3061cce93096697d108bc653c882d157ac8224c995ba9c95ffb71`. That digest passed both audits, the smoke test and `scripts/test-lifecycle`. It is a preview: #13, #15 and #22 are still open. The gateway and the start scripts stay on the host.

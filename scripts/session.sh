@@ -11,10 +11,19 @@ export OLO_HEADLESS_RENDERER=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llv
 export VK_LOADER_DRIVERS_SELECT='lvp*' LP_NUM_THREADS=2
 export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/exchange/run/bus
-mkdir "$HOME" "$XDG_RUNTIME_DIR"
+# `podman restart` keeps the exchange directory. Its old sockets are dead.
+rm -rf /exchange/run /exchange/ready /exchange/view.sock
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 export XDG_CONFIG_HOME=$HOME/.config
 mkdir -p "$XDG_CONFIG_HOME/olo"
-echo '{"display":{"scale":1.0}}' > "$XDG_CONFIG_HOME/olo/app_server.json"
+# The account has no password, so a lock could never be opened. The image has
+# no screen saver and there is no display to switch off.
+cat > "$XDG_CONFIG_HOME/olo/app_server.json" <<'JSON'
+{"display":{"scale":1.0},
+ "screen_saver":{"enabled":false},
+ "power":{"display_off_minutes":0,"sleep_minutes":0,"lock_on_display_off":false},
+ "security":{"never_lock_by_itself":true}}
+JSON
 cd "$XDG_RUNTIME_DIR"
 wait_for() {
     count=0
@@ -25,14 +34,31 @@ wait_for() {
         sleep 0.1
     done
 }
+bus= session= vnc=
+finish() {
+    trap '' TERM INT
+    rm -f /exchange/ready
+    for pid in $vnc $session $bus; do kill "$pid" 2>/dev/null || true; done
+    # Let Olo close its programs. The init process ends whatever is left.
+    count=0
+    while kill -0 "$session" 2>/dev/null && test "$count" -lt 50; do
+        count=$((count+1)); sleep 0.1
+    done
+    exit "$1"
+}
+trap 'echo "Session stopping"; finish 0' TERM INT
+start_vnc() {
+    rm -f /exchange/view.sock
+    WAYLAND_DISPLAY=olo-wayland-1-direct wayvnc -C /dev/null -u -d -R /exchange/view.sock &
+    vnc=$!
+}
 olo-bus "$DBUS_SESSION_BUS_ADDRESS" &
-wait_for bus "$!"
+bus=$!
+wait_for bus "$bus"
 olo-session --headless 1280x800 &
 session=$!
 wait_for olo-wayland-1-direct "$session"
-export WAYLAND_DISPLAY=olo-wayland-1-direct
-wayvnc -C /dev/null -u -d -R /exchange/view.sock &
-vnc=$!
+start_vnc
 wait_for /exchange/view.sock "$vnc"
 sleep 2
 kill -0 "$session"
@@ -47,6 +73,21 @@ done
 export WAYLAND_DISPLAY=wayland-1 OLO_SOCKET=$XDG_RUNTIME_DIR/olo-wayland-1.sock
 olo-terminal -e /bin/sh -i &
 touch /exchange/ready
-trap 'kill "$vnc" "$session" 2>/dev/null || true; exit 0' TERM INT
-wait "$vnc"
-exit 1
+# olo-session restarts a crashed compositor itself, and the programs live on.
+# WayVNC loses its connection then and has to follow.
+retries=0 quiet=0
+while :; do
+    sleep 1 &
+    wait "$!" || true
+    kill -0 "$session" 2>/dev/null || { echo "olo-session ended" >&2; finish 1; }
+    kill -0 "$bus" 2>/dev/null || { echo "olo-bus ended" >&2; finish 1; }
+    if kill -0 "$vnc" 2>/dev/null; then
+        quiet=$((quiet+1))
+        if test "$quiet" -gt 60; then retries=0; fi
+        continue
+    fi
+    quiet=0 retries=$((retries+1))
+    if test "$retries" -gt 10; then echo "WayVNC keeps ending" >&2; finish 1; fi
+    echo "WayVNC ended. Starting it again ($retries)" >&2
+    start_vnc
+done

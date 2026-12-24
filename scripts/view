@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkVnc", "2.0")
 from gi.repository import Gtk, GtkVnc
 
-path = Path(os.environ["XDG_RUNTIME_DIR"]) / "chimera-olo-vnc/client.sock"
+path = Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ.get("OLO_NAME", "chimera-olo-vnc") / "client.sock"
 window = Gtk.Window(title="Olo Desktop")
 window.set_default_size(1100, 688)
 display = GtkVnc.Display()

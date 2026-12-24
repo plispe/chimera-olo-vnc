@@ -6,3 +6,4 @@
 !scripts/
 !scripts/stage
 !scripts/build-olo
+!scripts/session.sh
