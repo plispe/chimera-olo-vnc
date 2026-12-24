@@ -68,8 +68,15 @@ def exactly(conn, size):
     return bytes(data)
 
 
-def greet(peer, password=None, throttle=lambda: None):
-    """Agree on a version and let the client in. None asks for no password."""
+def greet(peer, password=None, throttle=lambda: None, admit=lambda: True):
+    """Agree on a version and let the client in. None asks for no password.
+
+    With a password, admit() says whether there is a place. If not, the client
+    is told why. A bare close looks like a broken server.
+    """
+    def refuse(reason):
+        peer.sendall(struct.pack(">I", 1) + (struct.pack(">I", len(reason)) + reason if minor >= 8 else b""))
+
     peer.sendall(b"RFB 003.008\n")
     version = re.fullmatch(rb"RFB 003\.([0-9]{3})\n", exactly(peer, 12))
     if not version:
@@ -88,10 +95,15 @@ def greet(peer, password=None, throttle=lambda: None):
         return
     challenge = secrets.token_bytes(16)
     peer.sendall(challenge)
+    # Clients ask for the password only now, and people type slowly.
+    if peer.gettimeout() is not None:
+        peer.settimeout(180)
     if secrets.compare_digest(exactly(peer, 16), answer(password, challenge)):
+        if not admit():
+            refuse(b"Another client is connected. Close it first, also in the browser")
+            raise PermissionError("another client is connected")
         peer.sendall(bytes(4))
         return
     throttle()
-    reason = b"Wrong password"
-    peer.sendall(struct.pack(">I", 1) + (struct.pack(">I", len(reason)) + reason if minor >= 8 else b""))
+    refuse(b"Wrong password")
     raise PermissionError("wrong VNC password")

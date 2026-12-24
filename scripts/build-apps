@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Compile the additional apps of the full image. Runs after scripts/build-olo.
+set -euo pipefail
+cd /recipe
+source versions.env
+export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=$NIGHTLY
+export RUSTFLAGS="-C target-feature=-crt-static -L native=/recipe/lib" CXXSTDLIB=c++ LIBRARY_PATH=/recipe/lib
+export CARGO_TARGET_DIR=/cache/target
+cd /src
+[[ $(git rev-parse HEAD) == "$OLO_REV" ]]
+# Git LFS files: the pinned commit holds their SHA-256.
+python3 - vendor/ghostty-vt/lib/x86_64-linux-musl/libghostty-vt.a \
+    vendor/deep_filter/models/DeepFilterNet3_onnx.tar.gz \
+    vendor/deep_filter/models/DeepFilterNet3_ll_onnx.tar.gz <<'PY'
+import hashlib, json, re, subprocess, sys, urllib.request
+from pathlib import Path
+wanted = {}
+for name in sys.argv[1:]:
+    pointer = subprocess.run(["git", "show", "HEAD:" + name], capture_output=True, check=True).stdout.decode()
+    match = re.fullmatch(r"version https://git-lfs\.github\.com/spec/v1\noid sha256:([0-9a-f]{64})\nsize ([0-9]+)\n", pointer)
+    wanted[match[1]] = (name, int(match[2]))
+kind = "application/vnd.git-lfs+json"
+query = {"operation": "download", "transfers": ["basic"],
+         "objects": [{"oid": oid, "size": size} for oid, (_, size) in wanted.items()]}
+request = urllib.request.Request("https://github.com/benmyles/olo.git/info/lfs/objects/batch",
+                                 json.dumps(query).encode(), {"Accept": kind, "Content-Type": kind})
+with urllib.request.urlopen(request, timeout=60) as reply:
+    found = json.load(reply)["objects"]
+for item in found:
+    name, size = wanted.pop(item["oid"])
+    action = item["actions"]["download"]
+    with urllib.request.urlopen(urllib.request.Request(action["href"], headers=action.get("header", {})), timeout=300) as reply:
+        data = reply.read()
+    if len(data) != size or hashlib.sha256(data).hexdigest() != item["oid"]:
+        sys.exit(f"Bad LFS object for {name}")
+    Path(name).write_bytes(data)
+    print("Fetched", name, size)
+if wanted:
+    sys.exit(f"Missing LFS objects: {wanted}")
+PY
+# Rex and Armada go without the helpers they put on other hosts, which need Zig.
+export OLO_REX_LINK_SKIP=1 OLO_ARMADAD_SKIP=1
+args=()
+while read -r bin; do args+=(--bin "$bin"); done < /recipe/packaging/apps.txt
+nice -n 10 cargo build --release --locked --workspace -j 12 "${args[@]}"
+mkdir -p /out-apps/bin /out-apps/data/words
+while read -r bin; do
+    file=$CARGO_TARGET_DIR/release/$bin
+    [[ -f $file && -x $file && ! -L $file ]]
+    readelf -l "$file" | grep 'ld-musl-x86_64.so.1' >/dev/null
+    llvm-strip --strip-all -o "/out-apps/bin/$bin" "$file"
+    chmod 755 "/out-apps/bin/$bin"
+done < /recipe/packaging/apps.txt
+# The other languages of the interface.
+cp data/words/*.txt /out-apps/data/words/
+rm -f /out-apps/data/words/en.txt

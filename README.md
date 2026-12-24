@@ -1,16 +1,21 @@
 # chimera-olo-vnc
 
-Run a headless [Olo desktop](https://github.com/plispe/olo/tree/chimera-linux) on Chimera Linux with rootless Podman. The desktop uses its own Wayland compositor and Mesa software rendering. No host GPU or display socket is needed.
+Run a headless [Olo desktop](https://github.com/plispe/olo/tree/chimera-linux) on Chimera Linux with rootless Podman. The desktop uses its own Wayland compositor and Mesa software rendering. No host GPU or display socket is needed, but an Intel or AMD GPU can help.
 
 ## Run it
 
 On Linux amd64 with rootless Podman:
 
 ```bash
-podman run -d --name olo -p 127.0.0.1:6080:6080 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:web
+podman run -d --name olo -p 127.0.0.1:6080:6080 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:full
 ```
 
-Open http://127.0.0.1:6080 and enter the password. `podman stop olo` ends the desktop, `podman start olo` brings up a new one, and `podman rm -f olo` removes it. If the page does not appear, `podman logs olo` says why. A password that is too short ends the container at once.
+| Tag | Contents | Download |
+| --- | --- | --- |
+| `:full`, `:latest` | the desktop and 19 more apps | 943 MB |
+| `:tiny`, `:web` | Deskbar, Tracker and Terminal | 349 MB |
+
+Both offer the browser and classic VNC. Open http://127.0.0.1:6080 and enter the password. `podman stop olo` ends the desktop, `podman start olo` brings up a new one, and `podman rm -f olo` removes it. If the page does not appear, `podman logs olo` says why. A password that is too short ends the container at once.
 
 The container refuses to start without a password of at least 8 characters. `OLO_PASSWORD` is visible in `podman inspect`. To avoid that, store the password as a secret once and replace `-e …` with `--secret olo-password`:
 
@@ -23,7 +28,7 @@ printf %s 'choose a password' | podman secret create olo-password -
 Publish port 5900 as well, or instead of 6080:
 
 ```bash
-podman run -d --name olo -p 127.0.0.1:6080:6080 -p 127.0.0.1:5900:5900 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:web
+podman run -d --name olo -p 127.0.0.1:6080:6080 -p 127.0.0.1:5900:5900 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:full
 ```
 
 Connect an ordinary VNC client to `127.0.0.1:5900` with the same password. Classic VNC looks at the first 8 characters only, so make those hard to guess, and use plain ASCII there. If port 5900 is taken, `-p 127.0.0.1:5901:5900` works too.
@@ -31,6 +36,27 @@ Connect an ordinary VNC client to `127.0.0.1:5900` with the same password. Class
 `podman exec olo olo-health` checks that the desktop, WayVNC, the page and the VNC port all answer.
 
 Whoever knows the password gets a shell in the container, and the container has network access. Keep `127.0.0.1` in every `-p` option: neither connection is encrypted. The page refuses any address other than `127.0.0.1` or `localhost`. The VNC port has no such check. For a remote host, use `ssh -L 6080:127.0.0.1:6080 -L 5900:127.0.0.1:5900 host` and connect locally. One client can connect at a time, in the browser or over VNC.
+
+### Keep your files
+
+Everything is lost with the container unless you add a volume:
+
+```bash
+podman run -d --name olo -p 127.0.0.1:6080:6080 -e OLO_PASSWORD='choose a password' -v olo-home:/home/olo docker.io/petrpliska/chimera-olo-vnc:full
+```
+
+The volume holds files, settings and accounts. The keyring's key lies beside the keyring, so whoever can read the volume can read the saved passwords. `podman volume rm olo-home` deletes it all.
+
+### Draw on the GPU
+
+Add `--device /dev/dri/renderD128` to `podman run`. Your user needs read and write access to that file. Scrolling text then took 27 % of one core instead of 66 % on an Intel GPU. The container gets access to the GPU, so leave the option out if you do not trust what runs inside. AMD is untested. With other GPUs the desktop draws in software.
+
+### What does not work in the full image
+
+- **Rex** has no local server. Olo's client is included, the server is a separate program from another vendor. Rex and Armada also lack the helpers they install on other computers.
+- **Armada** and **Token Manager** run, but the image has no `claude`, `codex`, `git` or `ssh`.
+- **Log Viewer** finds no journal. Preferences for Bluetooth, Wi-Fi, sound and power have no hardware to control.
+- **Weather**, **Telegram**, **Mail** and **Calendar** need your own key or account.
 
 ## Interactive preview on Chimera Linux
 
@@ -51,6 +77,7 @@ On Linux amd64, use rootless Podman, Bash and Python 3 with Pillow on the host. 
 ```bash
 scripts/image -t localhost/chimera-olo-vnc:probe
 scripts/image --target web -t localhost/chimera-olo-vnc:web
+scripts/image --target full -t localhost/chimera-olo-vnc:full
 scripts/smoke localhost/chimera-olo-vnc:probe desktop.png
 ```
 
@@ -60,7 +87,7 @@ A preview build is published as `docker.io/petrpliska/chimera-olo-vnc:probe`. To
 
 ## First release
 
-We plan to support one user per container, one display at 1×, a private D-Bus, authenticated VNC on host loopback, clean shutdown and reconnection to the same desktop. The browser client comes in the separate `web` image. The first release excludes GDM, X11 sessions, browsers, audio forwarding, clipboard sharing, persistent profiles and hardware acceleration.
+We plan to support one user per container, one display at 1×, a private D-Bus, authenticated VNC on host loopback, clean shutdown and reconnection to the same desktop. The browser client comes in the separate `web` image. The first release excludes GDM, X11 sessions, browsers, audio forwarding, clipboard sharing and hardware acceleration.
 
 Keep compilers, headers, source trees, Cargo caches and test tools out of every runtime layer. Audit the exported image before distribution. Changes to Olo itself belong in [the Chimera fork](https://github.com/plispe/olo/tree/chimera-linux).
 

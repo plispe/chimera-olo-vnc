@@ -76,22 +76,31 @@ def follow_container(container):
 
 
 def session(peer, password=None):
+    placed = False
+
+    def place():
+        # A reloaded page arrives before its old connection has closed.
+        nonlocal placed
+        placed = busy.acquire(timeout=3)
+        return placed
+
     with peer:
         # Before taking the only place, so a silent stranger cannot hold it.
         if not strangers.acquire(timeout=3):
             return
         try:
             peer.settimeout(15)
-            greet(peer, password, throttle)
+            greet(peer, password, throttle, place)
             peer.settimeout(None)
         except (OSError, EOFError, ValueError) as error:
+            if placed:
+                busy.release()
             if not isinstance(error, EOFError):
                 print("Client not admitted:", error, flush=True)
             return
         finally:
             strangers.release()
-        # A reloaded page arrives before its old connection has closed.
-        if not busy.acquire(timeout=3):
+        if not placed and not place():
             return
         try:
             with socket.socket(socket.AF_UNIX) as server, socket.socket(socket.AF_UNIX) as ipc:

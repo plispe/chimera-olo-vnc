@@ -379,6 +379,37 @@ def web(desk):
         subprocess.run(["podman", "secret", "rm", desk.name], capture_output=True)
 
 
+def keep(desk):
+    """A volume on /home/olo outlives the container. Without one nothing does."""
+    image = os.environ.get("OLO_WEB_IMAGE", "localhost/chimera-olo-vnc:web")
+    settings = "/home/olo/.config/olo/app_server.json"
+
+    def fresh(*args):
+        podman("rm", "-f", "-t", "5", "--ignore", desk.name)
+        podman("run", "-d", "--name", desk.name, "-e", "OLO_PASSWORD=test-password", *args, image)
+        until("desktop answers", lambda: subprocess.run(
+            ["podman", "exec", desk.name, "olo-health"], capture_output=True).returncode == 0)
+
+    def shell(command):
+        return podman("exec", desk.name, "sh", "-c", command)
+
+    volume = f"{desk.name}:/home/olo"
+    try:
+        fresh("-v", volume)
+        assert "never_lock_by_itself" in shell(f"cat {settings}")
+        shell(f"echo mine > /home/olo/note; sed -i.old 's/1.0/1.25/' {settings}")
+        fresh("-v", volume)
+        assert shell("cat /home/olo/note") == "mine", "the file is gone"
+        assert "1.25" in shell(f"cat {settings}"), "the settings were reset"
+        found = shell("grep -rl test-password /home/olo || true")
+        assert not found, f"the password was kept in {found}"
+        fresh()
+        assert shell("ls /home/olo/note 2>/dev/null || echo none") == "none", "a disposable desktop kept a file"
+    finally:
+        podman("rm", "-f", "-t", "5", "--ignore", desk.name, check=False)
+        podman("volume", "rm", desk.name, check=False)
+
+
 def refuse(desk):
     with socket.socket() as other:
         other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -397,7 +428,7 @@ def refuse(desk):
 
 # Move every port to repeat the test beside another run of it.
 BASE = int(os.environ.get("OLO_TEST_PORT", 6181))
-SCENARIOS = {test.__name__: (test, BASE + i) for i, test in enumerate([restart, crash, ended, refuse, web])}
+SCENARIOS = {test.__name__: (test, BASE + i) for i, test in enumerate([restart, crash, ended, refuse, web, keep])}
 
 
 def one(scenario):

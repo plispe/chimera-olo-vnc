@@ -4,24 +4,25 @@
 
 `.github/workflows/check.yml` runs on pull requests and on `main`. It builds both images, audits every layer, compares the packages with the snapshots and runs the smoke test and the `web` scenario. It has no registry login and cannot publish.
 
-It does not compile Olo. `scripts/image --prebuilt` takes the programs from the published digest in [packaging/prebuilt.env](../packaging/prebuilt.env) and refuses if `OLO_REV` has moved on. The scenarios `restart`, `crash`, `ended` and `refuse` need a Chimera host, because `scripts/start` uses `apk`. Run them locally.
+It does not build the full image, whose apps take about 15 minutes to compile on a fast computer. It does not compile Olo. `scripts/image --prebuilt` takes the programs from the published digest in [packaging/prebuilt.env](../packaging/prebuilt.env) and refuses if `OLO_REV` has moved on. The scenarios `restart`, `crash`, `ended` and `refuse` need a Chimera host, because `scripts/start` uses `apk`. Run them locally.
 
 ## Publish
 
 Petr approves each release. On a Chimera host, with a clean checkout of the commit to release:
 
 ```bash
-scripts/image --target web -t localhost/chimera-olo-vnc:candidate
+scripts/image --target web -t localhost/chimera-olo-vnc:candidate    # or --target full
 audit=$(mktemp -d)
 podman save --format oci-dir -o "$audit/image" localhost/chimera-olo-vnc:candidate
 python3 scripts/check-layers.py "$audit/image"
 python3 scripts/check-runtime.py "$audit/image"
 OLO_WEB_IMAGE=localhost/chimera-olo-vnc:candidate scripts/test-lifecycle
-podman push --digestfile "$audit/digest" localhost/chimera-olo-vnc:candidate docker://docker.io/petrpliska/chimera-olo-vnc:web
+OLO_FULL_IMAGE=localhost/chimera-olo-vnc:candidate scripts/test-apps pictures    # full only
+podman push --digestfile "$audit/digest" localhost/chimera-olo-vnc:candidate docker://docker.io/petrpliska/chimera-olo-vnc:tiny
 cat "$audit/digest"
 ```
 
-The digest must equal the one in `$audit/image/index.json`. Record it in [REVIEW.md](REVIEW.md).
+Push the small image to `tiny` and `web`, the full one to `full` and `latest`. Look at the pictures: an app can open its window and still say that it cannot work. The digest must equal the one in `$audit/image/index.json`. Record it in [REVIEW.md](REVIEW.md).
 
 ## Roll back
 

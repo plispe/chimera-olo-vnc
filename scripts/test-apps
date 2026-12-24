@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Open every app of the full image in throwaway desktops and photograph it.
+
+scripts/test-apps [DIRECTORY]   keeps the pictures in DIRECTORY
+OLO_RUN_ARGS="--device /dev/dri/renderD128" tries them on a GPU.
+"""
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+IMAGE = os.environ.get("OLO_FULL_IMAGE", "localhost/chimera-olo-vnc:full")
+WINDOWS = """activity armada calendar deskcalc disk-usage logs mail passwords pool preferences
+rex screen screenshot speedtest styled-edit telegram todo viewer weather""".split()
+DRIVER = r'''
+import glob, json, os, signal, socket, subprocess, sys, time
+apps = sys.argv[1:]
+deskbar = next(p for p in glob.glob("/proc/[0-9]*") if os.path.exists(p + "/exe") and os.readlink(p + "/exe").endswith("/olo-deskbar"))
+env = dict(x.split("=", 1) for x in open(deskbar + "/environ").read().split("\0") if "=" in x)
+
+def ask(**message):
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(15)
+        conn.connect("/exchange/run/olo-wayland-1.sock")
+        conn.sendall(json.dumps(message).encode() + b"\n")
+        return json.loads(conn.makefile("rb").readline())
+
+def windows():
+    return {json.dumps(w["id"]): w for w in ask(type="list_windows")["windows"]}
+
+os.makedirs("/tmp/shots", exist_ok=True)
+for app in apps:
+    before = windows()
+    argument = ["/opt/olo/LICENSE"] if app == "viewer" else []
+    log = open(f"/tmp/shots/{app}.log", "wb")
+    child = subprocess.Popen(["olo-" + app, *argument], env=env, cwd=env["HOME"], stdin=subprocess.DEVNULL,
+                             stdout=log, stderr=log, start_new_session=True)
+    found, deadline = None, time.monotonic() + 15
+    while not found and time.monotonic() < deadline and (child.poll() in (None, 0)):
+        time.sleep(0.2)
+        found = next((w for i, w in windows().items() if i not in before), None)
+    result = {"app": app, "exit": child.poll()}
+    if found:
+        time.sleep(2.5)
+        still = json.dumps(found["id"]) in windows()
+        result.update(title=found["title"], app_id=found["app_id"], stayed=still)
+        if still:
+            ask(type="screenshot", path=f"/tmp/shots/{app}.png", window=found["id"])
+            ask(type="close", id=found["id"])
+    result["log"] = open(f"/tmp/shots/{app}.log", errors="replace").read()[-600:]
+    print(json.dumps(result), flush=True)
+    time.sleep(0.5)
+    if child.poll() is None:
+        os.killpg(child.pid, signal.SIGTERM)
+'''
+
+
+def podman(*args, **options):
+    return subprocess.run(["podman", *args], capture_output=True, text=True, **options)
+
+
+def services(name):
+    """Armada, Token Manager and the keyring must answer, not only be started."""
+    def answers():
+        said = podman("exec", name, "sh", "-c", "HOME=/home/olo XDG_RUNTIME_DIR=/exchange/run "
+                      "PATH=/opt/olo/bin:$PATH; export HOME XDG_RUNTIME_DIR PATH; oa status; olo-secrets --status").stdout
+        return "Token Manager: desktop on" in said and '"serving": true' in said
+    for _ in range(20):
+        if answers():
+            break
+        time.sleep(1)
+    else:
+        raise SystemExit("A background service does not answer")
+    log = podman("logs", name)
+    if "Ended: " in log.stdout + log.stderr:
+        raise SystemExit("A background service keeps ending")
+    print("ok   services")
+
+
+def batch(number, apps, pictures):
+    name = f"olo-test-apps-{os.getpid()}-{number}"
+    try:
+        podman("run", "-d", "--name", name, "-e", "OLO_PASSWORD=test-password",
+               *os.environ.get("OLO_RUN_ARGS", "").split(), IMAGE, check=True)
+        for _ in range(60):
+            if podman("exec", name, "olo-health").returncode == 0:
+                break
+        if number == 0:
+            services(name)
+        output = podman("exec", "-i", name, "python3", "-", *apps, input=DRIVER, timeout=240)
+        podman("cp", f"{name}:/tmp/shots/.", str(pictures))
+        return [json.loads(line) for line in output.stdout.splitlines()], output.stderr
+    finally:
+        podman("rm", "-f", "-t", "3", name)
+
+
+pictures = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp())
+pictures.mkdir(exist_ok=True)
+parts = [WINDOWS[i::4] for i in range(4)]
+bad = 0
+with concurrent.futures.ThreadPoolExecutor(4) as pool:
+    seen = set()
+    for results, errors in pool.map(batch, range(4), parts, [pictures] * 4):
+        for r in results:
+            good = r.get("stayed", False)
+            seen.add(r["app"])
+            bad += not good
+            print("ok  " if good else "FAIL", r["app"], r.get("title", "no window"), "" if good else f"exit={r['exit']} {r['log']}")
+        if errors.strip():
+            print(errors[-800:], file=sys.stderr)
+missing = set(WINDOWS) - seen
+print("Pictures in", pictures)
+sys.exit(f"{bad} failed, not tried: {sorted(missing)}" if bad or missing else 0)

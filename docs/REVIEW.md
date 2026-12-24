@@ -53,9 +53,15 @@ The `web` target adds python-websockets, noVNC 1.6.0 and the gateway to the runt
 
 noVNC sends the password over plain HTTP. That is acceptable on loopback and inside an SSH tunnel only.
 
+## Full image
+
+The `full` target adds one layer to `web`: the programs in [packaging/apps.txt](../packaging/apps.txt) and the interface languages. `scripts/build-apps` fetches three Git LFS files and checks them against the hashes in the pinned commit. Olo starts its background services only in a login on a real screen, so `scripts/session.sh` starts the keyring, notifications, Token Manager, Calendar, To-Do and the Armada daemon. The keyring uses a key file because the account has no password.
+
 ## Native VNC
 
 The `web` image also listens on container port 5900. `scripts/vncauth.py` speaks RFB 3.3, 3.7 and 3.8 with classic VNC authentication, which every common client has. It encrypts a challenge with DES and uses 8 bytes of the password. Nothing after it is encrypted. A client gets its place only after the password, so a silent connection cannot block the desktop. Wrong passwords share the limit of one guess per second with the page.
+
+A client has 15 seconds to answer the greeting and 3 minutes to enter the password. If another client is connected, it is told so. WayVNC leaves the pointer out of the picture, so `scripts/cursor.py` sends an arrow to clients that accept a pointer shape.
 
 The adapter waits for a real picture before it answers a client. GTK-VNC (`gvnccapture`) is the client used in the test.
 
@@ -69,4 +75,9 @@ The container starts Olo at 1280 × 800 with software rendering, Deskbar, Tracke
 
 The preview is for local evaluation. It has no password prompt beyond possession of the private URL. Keep port 6080 on loopback. Do not forward it to another interface. Input currently supports a fixed display. The client keyboard layout decides which characters arrive. Clipboard and authenticated remote access are outside this preview.
 
-The image published as `docker.io/petrpliska/chimera-olo-vnc:probe` on 2026-12-24 has the digest `sha256:e998332944d3061cce93096697d108bc653c882d157ac8224c995ba9c95ffb71`. That digest passed both audits, the smoke test and `scripts/test-lifecycle`. The `web` tag published on the same day has the digest `sha256:50e4e6fc0d2969c1bfb3ab771ba3182c7ad0113151983a4706a5916820864c91`. It passed the same checks and a login, typing, reload and restart in headless Firefox. Both are previews: #15 and #22 are still open. The gateway and the start scripts stay on the host.
+The image published as `docker.io/petrpliska/chimera-olo-vnc:probe` on 2026-12-24 has the digest `sha256:e998332944d3061cce93096697d108bc653c882d157ac8224c995ba9c95ffb71`. That digest passed both audits, the smoke test and `scripts/test-lifecycle`. The first `web` image was `sha256:50e4e6fc0d2969c1bfb3ab771ba3182c7ad0113151983a4706a5916820864c91`. The tags published later that day are:
+
+- `tiny` and `web`: `sha256:09e1a6ba59d9960332a7517cd3537834ef7721055ea21877eb6187aa0124dc5f`
+- `full` and `latest`: `sha256:0d8b7c3ff22c04a89c16597d8c41e95886ecc1b6d115ae16d8cb88c8887107ce`
+
+Both passed the audits, the `web` and `keep` scenarios. The full image also passed `scripts/test-apps` and a GTK-VNC login. All are previews: #15 and #22 are still open. The gateway and the start scripts stay on the host.
