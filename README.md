@@ -10,7 +10,7 @@ On Linux amd64 with rootless Podman:
 podman run -d --name olo -p 127.0.0.1:6080:6080 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:web
 ```
 
-Open http://127.0.0.1:6080 and enter the password. `podman stop olo` ends the desktop, `podman start olo` brings up a new one, and `podman rm -f olo` removes it. Read `podman logs olo` if the page does not appear.
+Open http://127.0.0.1:6080 and enter the password. `podman stop olo` ends the desktop, `podman start olo` brings up a new one, and `podman rm -f olo` removes it. If the page does not appear, `podman logs olo` says why. A password that is too short ends the container at once.
 
 The container refuses to start without a password of at least 8 characters. `OLO_PASSWORD` is visible in `podman inspect`. To avoid that, store the password as a secret once and replace `-e …` with `--secret olo-password`:
 
@@ -26,7 +26,7 @@ This keeps the container without any network. The gateway runs on the host inste
 
 Build the image below once. Run `scripts/start` on a Chimera amd64 host with rootless Podman, Python 3.15, apk, curl and tar. Open the private link printed by the script in a browser on the same host. Retrieve it again with `cat "$XDG_RUNTIME_DIR/chimera-olo-vnc/url"`. Treat the full link as a password. Close the tab to disconnect. Reopen the link to resume. `scripts/start` is safe to repeat: it prints the link of a running session and repairs a stopped gateway. `scripts/restart` replaces the desktop and keeps the link. Run `scripts/stop` to discard the desktop, the link and its temporary files.
 
-The gateway serves noVNC 1.6.0 on 127.0.0.1:6080 and verifies the WebSocket origin and a random session key. One client can connect at a time. Local RFB 3.8 clients with Unix socket support can use `$XDG_RUNTIME_DIR/chimera-olo-vnc/client.sock` instead. No TCP VNC port is open. The container has no network. The host downloads web assets once and keeps them in `~/.cache/chimera-olo-vnc`. The preview supports a US keymap, a fixed display and raw frames. Clipboard, remote access and full keyboard layout support remain open.
+The gateway serves noVNC 1.6.0 on 127.0.0.1:6080 and verifies the WebSocket origin and a random session key. One client can connect at a time. Local RFB 3.8 clients with Unix socket support can use `$XDG_RUNTIME_DIR/chimera-olo-vnc/client.sock` instead. No TCP VNC port is open. The container has no network. The host downloads web assets once and keeps them in `~/.cache/chimera-olo-vnc`. The preview supports a fixed display and raw frames. Typing follows the keyboard layout of the client, including Czech. Clipboard and remote access remain open.
 
 ### Native VNC window
 

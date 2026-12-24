@@ -28,8 +28,11 @@ failures = threading.Lock()
 def read_password(path):
     """The password of the web image. Without a usable one nothing may listen."""
     raw = Path(path).read_bytes().rstrip(b"\r\n")
-    if len(raw.decode()) < 8 or len(raw) > 256:
-        raise ValueError("The password needs at least 8 characters and at most 256 bytes")
+    if len(raw.decode()) < 8:
+        raise ValueError(f"it has {len(raw.decode())} characters and needs at least 8. "
+                         "Remove this container and run it again with a longer one")
+    if len(raw) > 256:
+        raise ValueError("it is longer than 256 bytes")
     return raw.hex()
 
 

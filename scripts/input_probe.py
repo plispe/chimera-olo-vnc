@@ -1,4 +1,4 @@
-"""Local RFB 3.8 adapter for a 1280x800 session with a US keymap."""
+"""Local RFB 3.8 adapter for a 1280x800 session."""
 import contextlib
 import json
 from pathlib import Path
@@ -9,29 +9,7 @@ import threading
 import re
 import time
 
-
-KEYS = {ord(c): start + i for start, row in (
-    (2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")
-) for i, c in enumerate(row)}
-KEYS.update({0xff0d: 28, 0xffe1: 42, 0xffe3: 29, 32: 57})
-
-
-for plain, shifted, codes in [
-    ("1234567890-=", "!@#$%^&*()_+", range(2, 14)),
-    ("[]", "{}", [26, 27]),
-    (";'`", ':"~', [39, 40, 41]),
-    ("\\", "|", [43]),
-    (",./", "<>?", [51, 52, 53]),
-]:
-    for base, upper, code in zip(plain, shifted, codes, strict=True):
-        KEYS[ord(base)] = KEYS[ord(upper)] = code
-for letter in "abcdefghijklmnopqrstuvwxyz":
-    KEYS[ord(letter.upper())] = KEYS[ord(letter)]
-KEYS.update({0xff08: 14, 0xff09: 15, 0xff1b: 1, 0xffff: 111, 0xffe2: 54,
-             0xffe4: 97, 0xffe9: 56, 0xffea: 100, 0xffeb: 125, 0xffec: 126,
-             0xff50: 102, 0xff51: 105, 0xff52: 103, 0xff53: 106, 0xff54: 108,
-             0xff55: 104, 0xff56: 109, 0xff57: 107, 0xff63: 110, 0xff8d: 28})
-KEYS.update({0xffbe + i: code for i, code in enumerate([*range(59, 69), 87, 88])})
+from keyboard import Keyboard
 
 
 def pointer(old, mask, x, y):
@@ -108,6 +86,7 @@ def adapter(peer, server, ipc):
                 raise ValueError("Unexpected client handshake")
             send(packet)
         mask = 0
+        keys = Keyboard()
         threading.Thread(target=refresh, daemon=True).start()
         while kind := incoming.read(1):
             if kind == b"\x00":
@@ -128,11 +107,10 @@ def adapter(peer, server, ipc):
                 send(kind + read(9))
             elif kind == b"\x04":
                 down, symbol = struct.unpack(">B2xI", read(7))
-                if symbol not in KEYS:
-                    continue
                 if down > 1:
                     raise ValueError("Unsupported key")
-                request(type="synthetic", events=[dict(type="key", key=KEYS[symbol], pressed=bool(down))])
+                if events := keys.event(symbol, bool(down)):
+                    request(type="synthetic", events=events)
             elif kind == b"\x05":
                 buttons, x, y = struct.unpack(">BHH", read(5))
                 request(type="synthetic", events=pointer(mask, buttons, x, y))
