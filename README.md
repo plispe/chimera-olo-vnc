@@ -1,28 +1,24 @@
 # chimera-olo-vnc
 
-Jedna vzdálená plocha Olo v malém kontejneru s Chimera Linuxem. Cílem je připojit se VNC klientem, otevřít Terminal a po odpojení se vrátit do stejného sezení.
+Run a headless [Olo desktop](https://github.com/plispe/olo/tree/chimera-linux) on Chimera Linux with rootless Podman. The desktop uses its own Wayland compositor and Mesa software rendering. No host GPU or display socket is needed.
 
-**Stav k 24. 12. 2026** · WayVNC 0.10.2 přenesl obraz Olo 1280 × 800 přes privátní Unix socket. Po odpojení a otevření DeskCalc prošlo porovnání nového snímku s plochou Olo. Testovací adaptér přenesl přes RFB tažení, kliknutí, kolečko i text do Terminalu. Produkční image zatím neexistuje.
+**Current status** · The container smoke test starts Deskbar, Tracker and Terminal and reads a 1280 × 800 frame through a private WayVNC socket. Input works in a separate host test with a custom client. Authenticated network access and a persistent desktop for standard VNC clients are still in development.
 
-**[Začni tady: návod pro dalšího agenta](docs/HANDOFF.md)** · [Průzkum](docs/RESEARCH.md) · [Plán](docs/ROADMAP.md) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)
+## Try the container
 
-## Další úkol
+On Linux amd64, use rootless Podman, Bash and Python 3 with Pillow on the host. The build downloads the pinned Olo source. The smoke test can also use Pillow from a prepared sibling Olo checkout.
 
-Po sestavení sousedního klonu Olo spusť `scripts/with-wayvnc --interactive`. Test používá interního klienta a privátní sockety. V [#5](https://github.com/plispe/chimera-olo-vnc/issues/5) zbývá připojit běžného klienta a ověřit úplné mapování kláves.
+```bash
+scripts/image -t localhost/chimera-olo-vnc:probe
+scripts/smoke localhost/chimera-olo-vnc:probe desktop.png
+```
 
-## Pravidlo pro velikost
+If you already have the image, run only the second command. The test saves a screenshot and removes its temporary container. It opens no TCP port. Running the image directly starts the base shell until the session entrypoint is ready.
 
-Finální image smí obsahovat pouze runtime. Použij nezávislou poslední fázi s povoleným seznamem balíčků a souborů. Kompilátory, hlavičky, cache, zdrojové kódy, nástroje pro testy a volitelný webový klient musí zůstat mimo všechny vrstvy výchozího image. Před vydáním proveď [kontrolu #22](https://github.com/plispe/chimera-olo-vnc/issues/22).
+## First release
 
-## Rozsah první verze
+We plan to support one user per container, one display at 1×, a private D-Bus, authenticated VNC on host loopback, clean shutdown and reconnection to the same desktop. The first release excludes GDM, X11 sessions, browsers, audio forwarding, clipboard sharing, persistent profiles and hardware acceleration. A separate noVNC profile will follow.
 
-- Linux amd64, oficiální základ Chimera Linuxu, rootless Podman.
-- Jedno sezení s jedním výstupem 1280 × 800 při 1×. Software renderuje přes Mesa bez přístupu k fyzické GPU.
-- Deskbar, Tracker a Terminal. RFB na jediném portu publikovaném na hostiteli jen přes loopback.
-- Soukromý D-Bus, autentizace, ukončení přes SIGTERM, test obrazu i vstupu a opětovné připojení.
+Keep compilers, headers, source trees, Cargo caches and test tools out of every runtime layer. Audit the exported image before distribution. Changes to Olo itself belong in [the Chimera fork](https://github.com/plispe/olo/tree/chimera-linux).
 
-První verze vynechá GDM, X11, prohlížeč uvnitř kontejneru, přenos zvuku, sdílenou schránku, trvalý profil a hardwarovou akceleraci. Po ověření VNC přibude volitelný webový přístup přes noVNC. Velikost image stanovíme podle měření.
-
-## Práce s repozitáři
-
-Tento repozitář bude obsahovat sestavení image, spouštění, testy a dokumentaci. Používej samostatné malé commity s číslem issue. Změny samotného desktopu patří do [plispe/olo, větev chimera-linux](https://github.com/plispe/olo/tree/chimera-linux). Při aktualizaci závislosti uveď přesný commit Olo a výsledek integračního testu. Nikdy nekopíruj do image osobní konfiguraci ani místní adresář `target/`.
+[Implementation handoff](docs/HANDOFF.md) · [Research](docs/RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)

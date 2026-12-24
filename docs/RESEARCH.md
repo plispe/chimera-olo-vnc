@@ -1,60 +1,26 @@
-# Technický průzkum · 24. 12. 2026
+# Technical research
 
-## Co přebíráme z reference
+## Desktop architecture
 
-[accetto/ubuntu-vnc-xfce-g3](https://github.com/accetto/ubuntu-vnc-xfce-g3) nabízí desktop bez monitoru, běžné VNC a připojení z prohlížeče. Využívá Ubuntu, Xfce, TigerVNC a noVNC. Zde začínáme od prázdného projektu. Xvnc poskytuje X server, zatímco Olo už obsahuje vlastní Wayland kompozitor. Potřebujeme zpřístupnit jeho konkrétní plochu, včetně dekorací a kurzoru.
+[accetto/ubuntu-vnc-xfce-g3](https://github.com/accetto/ubuntu-vnc-xfce-g3) provides a headless Ubuntu desktop through TigerVNC and noVNC. Olo already includes a Wayland compositor. We need to capture that output, including window decorations and the cursor. Xvnc would create a separate X server.
 
-## Ověřené vstupy
+## Build inputs
 
-| Vstup | Zjištění |
-| --- | --- |
-| [Oficiální obrazy Chimery](https://chimera-linux.org/downloads/) | [chimeralinux/chimera](https://hub.docker.com/r/chimeralinux/chimera) má manifest pro linux/amd64. V době průzkumu měl podle [Docker Hub API](https://hub.docker.com/v2/repositories/chimeralinux/chimera/tags/latest) komprimovaný základ 8 387 396 B. Číslo nezahrnuje Olo ani Mesu. |
-| Olo | [Revize 4e76e6aa9](https://github.com/plispe/olo/commit/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b) byla na hostiteli i ve forku. [Skript pro Chimeru](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/tools/dev/chimera) sestavuje i olo-wlproxy. Starší předpoklad o chybějící binárce nelze přenášet na tuto revizi. |
-| Runtime | Na hostiteli je Podman. Místní APK index nabízí wayvnc 0.10.2-r0, neatvnc-devel 1.0.1-r0 a libvncserver-devel 0.9.15-r1. Dostupnost v čistém image ještě ověřit. Přesná jména novnc a websockify v místním indexu nevrátila shodu. |
-| Headless režim | [tsession](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/tools/dev/tsession) používá izolované prostředí a softwarové vykreslování. [Headless backend](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/app_server/src/headless.rs) zpracovává požadavky na snímání. Dosavadní test na hostiteli ověřil okna a vstup, ne vzdálené RFB spojení. |
+- [Chimera downloads](https://chimera-linux.org/downloads/) point to the [official base](https://hub.docker.com/r/chimeralinux/chimera). The linux/amd64 manifest in [versions.env](../versions.env) was downloaded with digest preservation. The compressed base layer is 8,387,396 bytes before Mesa and Olo.
+- [Olo at 4e76e6a](https://github.com/plispe/olo/commit/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b) includes olo-wlproxy in its [Chimera build](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/tools/dev/chimera). Keep the Git revision, Rust nightly and Cargo.lock checksum together.
+- The rolling APK repositories are https://repo.chimera-linux.org/current/main and https://repo.chimera-linux.org/current/user. The image digest fixes the base. APK availability can change independently. [The runtime inventory](../packaging/runtime.snapshot) records resolved versions. The local index offered wayvnc 0.10.2-r0, neatvnc-devel 1.0.1-r0 and libvncserver-devel 0.9.15-r1. Exact searches for novnc and websockify returned no matches.
+- [tsession](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/tools/dev/tsession) isolates sessions. The [headless backend](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/app_server/src/headless.rs) handles capture with software rendering.
 
-Zjištěný amd64 digest pro budoucí ověření v #6:
+## Capture and input
 
-```text
-docker.io/chimeralinux/chimera@sha256:ef2b5165b3a43474a212caf7d3d9d1505bf9f7bc835d776d5ad687e3d12e3902
-```
+[WayVNC startup](https://github.com/any1/wayvnc/blob/v0.10.2/src/main.c#L417-L436) checks the globals advertised by the compositor. [Olo capture](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/app_server/src/capture.rs) supports ext-image-copy-capture, damage tracking and shared memory. The [session proxy](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/session/src/lib.rs#L1087-L1127) hides capture from ordinary clients. Only the trusted backend in a dedicated session should use the direct socket. Verify process isolation before release.
 
-Digest připíná základ. Verze APK v průběžně aktualizovaném repozitáři se mohou změnit. Ukládej manifest skutečně použitých verzí. Čisté sestavení musí proběhnout bez osobních přístupových údajů.
+[Olo registers a virtual keyboard](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/app_server/src/state.rs#L1860-L1882). Both sockets lack the virtual pointer WayVNC requires. Relative pointer support cannot replace it. The [host experiments](HANDOFF.md) therefore keep WayVNC in view-only mode and translate input via [Olo IPC](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/protocol/src/lib.rs#L868-L890). Use one input owner per client. Never forward arbitrary network messages to IPC. Evaluate [neatvnc](https://github.com/any1/neatvnc) if the backend needs a native integration. Maintain one production path.
 
-## Nejistota číslo jedna: WayVNC a Olo
+## Deployment goals
 
-[WayVNC 0.10.2](https://github.com/any1/wayvnc/blob/v0.10.2/src/main.c#L417-L436) ověřuje protokoly, které mu připojený Wayland server nabízí. Samotný název knihovny kompozitoru o kompatibilitě nerozhoduje.
+A dedicated UID, runtime directory and session bus belong to each desktop. Keep host home directories, devices, display sockets and container management sockets outside the container. Start VNC only after the desktop is ready. Test cursor updates, continuous frame changes and idle behavior without periodic screenshots.
 
-| Funkce | Požadavek a důkaz | Co změřit |
-| --- | --- | --- |
-| Obraz | WayVNC přijímá wlr-screencopy nebo ext-image-copy-capture. [Olo capture](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/app_server/src/capture.rs) popisuje ext-image-copy-capture, změněné oblasti a SHM. | Ve vlastním izolovaném sezení ověřit zdroj výstupu, formáty, první snímek, změny, kurzor a klid bez periodických screenshotů. |
-| Viditelnost | [Správce sezení](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/session/src/lib.rs#L1087-L1127) má veřejný socket a interní cesty. Proxy běžným aplikacím skrývá capture. | Porovnat skutečné registry. Přímý socket smí použít pouze důvěryhodný proces uvnitř dedikovaného testovacího desktopu. Ověřit i to, zda omezení vynucuje procesní izolace. |
-| Klávesnice | [Olo registruje virtuální klávesnici](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/app_server/src/state.rs#L1860-L1882). | Ověřit dostupnost zwp_virtual_keyboard_manager_v1 a překlad rozložení včetně modifikátorů. |
-| Myš | WayVNC se zapnutým vstupem vyžaduje zwlr_virtual_pointer_manager_v1. V registracích Olo jsem ho nenašel. Relativní ukazatel je jiný protokol. | Porovnat registry a chování s --disable-input a bez něj. Dokud klient neovládá okno, je ověřený nejvýše přenos obrazu. |
+VNC grants shell access. Require authentication before publishing on 127.0.0.1. Host loopback alone cannot isolate other local processes or containers on the same network. Verify network isolation, credential handling and an encrypted tunnel for remote access.
 
-### Rozhodovací postup
-
-1. Na hostiteli spusť soukromý test podle [#1](https://github.com/plispe/chimera-olo-vnc/issues/1). Využij prostředí uvnitř skriptu, protože jeho příkaz test se po dokončení sám uklidí. Nepřipojuj se k aktivnímu GNOME ani k běžné ploše Olo.
-2. Pokud funguje standardní WayVNC, použij ho bez úprav. Pokud funguje jen obraz, zjisti, zda stačí omezit doplnění virtuálního ukazatele na dedikovaný headless režim Olo. Nevystavuj toto rozhraní všem aplikacím.
-3. Pokud standardní cesta selže, porovnej náklady na úpravu Olo s adaptérem [neatvnc](https://github.com/any1/neatvnc) a privátním rozhraním Olo. [Olo IPC](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/crates/protocol/src/lib.rs#L868-L890) má Synthetic a OwnInput. Je nutné ověřit přístupová práva, životnost spojení a uvolnění vstupu po odpojení. Síťový klient nesmí posílat libovolné IPC požadavky.
-4. Výsledek zaznamenej v #4 před výběrem implementace. Neudržuj dva paralelní backendy.
-
-## Navrhovaný provoz
-
-```text
-VNC klient → 127.0.0.1:5900 na hostiteli → RFB server v kontejneru
-                                           ↕ obraz a vstup
-                                     soukromé Olo sezení
-                                    ↙         ↓         ↘
-                                Deskbar     Tracker    Terminal
-```
-
-Uvažujeme jeden kontejner na uživatele. Uvnitř vlastní UID, runtime adresář, D-Bus a správce procesů s ukončením potomků. Ověřit spuštění bez plného initu, GDM, přístupu k DRM a hostitelským službám. Ve výchozím stavu nepřipojovat hostitelský HOME, Wayland socket, zařízení ani správu kontejnerů. VNC zpřístupní i shell, proto bez autentizace službu nespouštět. Loopback na hostiteli neizoluje ostatní procesy ani kontejnery ve stejné síti. Ověřit oddělení sítě, ochranu přihlašovacích údajů a pro vzdálený přístup použít zabezpečený tunel.
-
-Builder může obsahovat nightly Rust, hlavičky, Git LFS a sestavovací nástroje. Runtime dostane pouze vybrané programy a data. Zvlášť prověř knihovny načítané až při spuštění, Mesa EGL a Vulkan ICD, fonty a pomocné binárky Terminalu. [Aktuální skript](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/tools/dev/chimera) řeší i lokální instalaci a úplnou sadu tapet. Pro minimální image vyber potřebnou podmnožinu a kontroluj SHA-256 LFS objektů. Změř velikost před přidáním webového klienta.
-
-[noVNC](https://github.com/novnc/noVNC) vyžaduje WebSocket. [WayVNC nabízí --websocket](https://github.com/any1/wayvnc/blob/v0.10.2/src/main.c#L2523), proto nejdřív ověř kompatibilitu přímo. Statické soubory noVNC stále potřebují HTTP server. [websockify](https://github.com/novnc/websockify) přidej jen při doložené potřebě. Pro webovou variantu nepublikuj zároveň nechráněný RFB port.
-
-## Hranice průzkumu
-
-Ověřeny byly zdroje, lokální index APK, metadata registru a stav forku. Po průzkumu jsme stáhli připnutý amd64 základ přes skopeo s ověřením digestu a zkontrolovali jeho vrstvu. Test živého VNC na hostiteli je popsán v [předávce](HANDOFF.md). Zbývá sestavení vlastního image, měření spotřeby a ověření vstupu.
+[noVNC](https://github.com/novnc/noVNC) needs WebSockets and an HTTP server for static files. Try [WayVNC WebSocket mode](https://github.com/any1/wayvnc/blob/v0.10.2/src/main.c#L2523) before adding [websockify](https://github.com/novnc/websockify). Keep raw RFB private in the web profile and measure each profile separately.
