@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Resolve missing host APKs in a disposable tree. No system installation.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+if command -v wayvnc >/dev/null; then exec "$here/probe" "$@"; fi
+work=$(mktemp -d /tmp/olo-wayvnc.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/packages" "$work/sys"
+apk add --simulate wayvnc > "$work/changes" 2>&1 || { cat "$work/changes" >&2; exit 1; }
+if grep -Eq ' (Upgrading|Downgrading|Removing|Replacing) ' "$work/changes"; then
+    echo "The WayVNC packages need a different host library set." >&2
+    exit 1
+fi
+# APK versions differ in the spacing of their progress counters.
+awk '{for(i=1;i<NF;i++) if($i=="Installing") print $(i+1)}' "$work/changes" > "$work/names"
+grep -Fxq wayvnc "$work/names" || { cat "$work/changes" >&2; exit 1; }
+mapfile -t packages < "$work/names"
+apk fetch -o "$work/packages" "${packages[@]}"
+apk extract --no-chown --destination "$work/sys" "$work"/packages/*.apk
+export PATH="$work/sys/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$work/sys/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+"$here/probe" "$@"
