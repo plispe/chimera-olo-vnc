@@ -64,4 +64,4 @@ We plan to support one user per container, one display at 1×, a private D-Bus, 
 
 Keep compilers, headers, source trees, Cargo caches and test tools out of every runtime layer. Audit the exported image before distribution. Changes to Olo itself belong in [the Chimera fork](https://github.com/plispe/olo/tree/chimera-linux).
 
-[Implementation handoff](docs/HANDOFF.md) · [Research](docs/RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)
+[Implementation handoff](docs/HANDOFF.md) · [Research](docs/RESEARCH.md) · [Roadmap](docs/ROADMAP.md) · [Releases](docs/RELEASE.md) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)

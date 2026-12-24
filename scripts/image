@@ -3,6 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source versions.env
 source packaging/web.env
+source packaging/prebuilt.env
+olo=compiled
+# Skip the long compilation where the published programs match the pinned revision.
+if [[ ${1:-} == --prebuilt ]]; then
+    shift
+    [[ $PREBUILT_REV == "$OLO_REV" ]] || { echo "No published build of $OLO_REV. Compile it." >&2; exit 1; }
+    olo=$PREBUILT
+fi
 # The default image has no web parts. Pass --target web for the other one.
-exec podman build --platform linux/amd64 --target runtime --build-arg "BASE=$BASE" \
+exec podman build --platform linux/amd64 --target runtime --build-arg "BASE=$BASE" --build-arg "OLO=$olo" \
     --build-arg "WEBSOCKETS=$WEBSOCKETS" --build-arg "NOVNC=$NOVNC" --build-arg "NOVNC_SHA=$NOVNC_SHA" "$@" .

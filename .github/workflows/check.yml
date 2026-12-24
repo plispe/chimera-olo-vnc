@@ -1,0 +1,58 @@
+# Builds and tests a candidate. It has no registry login and publishes nothing.
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tests -v
+      - name: Check shell syntax
+        run: |
+          for file in scripts/*; do
+            case $(head -n 1 "$file") in
+              *bash*) bash -n "$file" ;;
+              '#!/bin/sh') sh -n "$file" ;;
+            esac
+          done
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [runtime, web]
+    env:
+      IMAGE: localhost/chimera-olo-vnc:${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install test clients
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends gvncviewer python3-pil
+      - run: podman version
+      - name: Build with the published Olo programs
+        run: scripts/image --prebuilt --target "${{ matrix.target }}" -t "$IMAGE"
+      - name: Audit every layer
+        run: |
+          podman save --format oci-dir -o "$RUNNER_TEMP/image" "$IMAGE"
+          python3 scripts/check-layers.py "$RUNNER_TEMP/image"
+          python3 scripts/check-runtime.py "$RUNNER_TEMP/image"
+      - name: Desktop smoke test
+        if: matrix.target == 'runtime'
+        run: scripts/smoke "$IMAGE"
+      - name: Browser, VNC and recovery test
+        if: matrix.target == 'web'
+        run: OLO_WEB_IMAGE=$IMAGE /usr/bin/python3 -B scripts/test-lifecycle web

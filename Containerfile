@@ -1,4 +1,6 @@
 ARG BASE
+# Where the Olo programs come from: the compiled stage, or a published image.
+ARG OLO=compiled
 FROM ${BASE} AS runtime-deps
 COPY packaging/runtime-apks.txt /etc/olo-runtime-apks
 # Exclude bundled development files before committing the APK installation layer.
@@ -25,8 +27,13 @@ RUN --mount=type=cache,target=/cache/target,id=olo-release-amd64 \
     bash scripts/build-olo
 RUN llvm-strip --strip-all /out/bin/*
 
-FROM runtime-deps AS runtime
+FROM scratch AS compiled
 COPY --from=builder /out/ /opt/olo/
+
+FROM ${OLO} AS olo
+
+FROM runtime-deps AS runtime
+COPY --from=olo /opt/olo/ /opt/olo/
 ENV PATH="/opt/olo/bin:${PATH}" OLO_DATA=/opt/olo/data
 COPY --chmod=755 scripts/session.sh /opt/olo/session.sh
 # scripts/start mounts a private host directory here.
@@ -37,8 +44,10 @@ ENTRYPOINT ["/opt/olo/session.sh"]
 # Python unpacks the archive. The base has no tar.
 FROM runtime-deps AS novnc
 ARG NOVNC NOVNC_SHA
-ADD --checksum=sha256:${NOVNC_SHA} https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v${NOVNC} /novnc.tar.gz
-RUN mkdir -p /src /out && python3 -m tarfile -e /novnc.tar.gz /src && cd "/src/noVNC-${NOVNC}" && \
+# Checked below: Podman 4 has no ADD --checksum.
+ADD https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v${NOVNC} /novnc.tar.gz
+RUN echo "${NOVNC_SHA}  /novnc.tar.gz" | sha256sum -c - && \
+    mkdir -p /src /out && python3 -m tarfile -e /novnc.tar.gz /src && cd "/src/noVNC-${NOVNC}" && \
     cp -R core vendor LICENSE.txt /out/
 
 # Desktop and browser access in one container. See packaging/web.snapshot.
