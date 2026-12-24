@@ -12,7 +12,7 @@ Verify capture and input on the host. Choose the smallest working backend.
 | [#2 Compare the public and direct Wayland sockets](https://github.com/plispe/chimera-olo-vnc/issues/2) | #1 |
 | [#3 Test view-only capture with WayVNC](https://github.com/plispe/chimera-olo-vnc/issues/3) | #2 |
 | [#4 Test mouse and keyboard support and select a backend](https://github.com/plispe/chimera-olo-vnc/issues/4) | #2, #3 |
-| [#5 Add the missing remote input support](https://github.com/plispe/chimera-olo-vnc/issues/5) | #4 |
+| [#5 Add the missing remote input support · complete](https://github.com/plispe/chimera-olo-vnc/issues/5) | #4 |
 
 ## [02 · Minimal Chimera image](https://github.com/plispe/chimera-olo-vnc/milestone/2)
 
@@ -28,17 +28,17 @@ Build Olo from source for linux/amd64 and isolate runtime files from build tools
 
 ## [03 · Isolated session](https://github.com/plispe/chimera-olo-vnc/milestone/3)
 
-Run one private desktop without host services.
+Run one private desktop without host services. A headless image starts and serves browser frames. Reliable restart and failure recovery remain open.
 
 | Issue | Depends on |
 | --- | --- |
 | [#10 Set up an unprivileged user and private directories](https://github.com/plispe/chimera-olo-vnc/issues/10) | #9 |
-| [#11 Start headless Olo with Deskbar and Tracker](https://github.com/plispe/chimera-olo-vnc/issues/11) | #10 |
+| [#11 Start headless Olo with Deskbar and Tracker · verified](https://github.com/plispe/chimera-olo-vnc/issues/11) | #10 |
 | [#12 Handle startup order, signals and shutdown](https://github.com/plispe/chimera-olo-vnc/issues/12) | #11 |
 
 ## [04 · Local VNC access](https://github.com/plispe/chimera-olo-vnc/milestone/4)
 
-Connect a standard VNC client to an authenticated local session.
+Provide authenticated access through noVNC and a native client. The current preview works on loopback. Restart recovery and authentication remain open.
 
 | Issue | Depends on |
 | --- | --- |
@@ -49,11 +49,11 @@ Connect a standard VNC client to an authenticated local session.
 
 ## [05 · Optional web client](https://github.com/plispe/chimera-olo-vnc/milestone/5)
 
-Offer noVNC separately so the default image stays small.
+Serve a loopback noVNC preview from host-side assets. Production asset packaging and access control remain open.
 
 | Issue | Depends on |
 | --- | --- |
-| [#17 Test native WebSocket transport with noVNC](https://github.com/plispe/chimera-olo-vnc/issues/17) | #16 |
+| [#17 Test native WebSocket transport with noVNC · complete](https://github.com/plispe/chimera-olo-vnc/issues/17) | #16 |
 | [#18 Package an optional browser profile](https://github.com/plispe/chimera-olo-vnc/issues/18) | #17 |
 
 ## [06 · Operations and maintenance](https://github.com/plispe/chimera-olo-vnc/milestone/6)
