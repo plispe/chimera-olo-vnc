@@ -10,5 +10,7 @@
 !scripts/gateway.py
 !scripts/input_probe.py
 !scripts/keyboard.py
+!scripts/vncauth.py
+!scripts/olo-health
 !web/
 !web/index.html

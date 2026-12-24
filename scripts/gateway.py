@@ -3,6 +3,7 @@
 gateway.py host ASSETS STATE PORT CONTAINER   on the host, for scripts/start
 gateway.py container PASSWORD_FILE            inside the web image
 gateway.py check PASSWORD_FILE                refuse a missing or weak password
+gateway.py health                             does the desktop still answer?
 """
 from pathlib import Path
 import os
@@ -18,11 +19,13 @@ import time
 from websockets.sync.server import serve
 from websockets.exceptions import ConnectionClosed
 from input_probe import adapter
+from vncauth import exactly, greet
 
 os.umask(0o077)
 HERE = Path(__file__).resolve().parent
 busy = threading.Lock()
 failures = threading.Lock()
+strangers = threading.BoundedSemaphore(8)
 
 
 def read_password(path):
@@ -72,8 +75,21 @@ def follow_container(container):
         print("Desktop container ended", flush=True)
 
 
-def session(peer):
+def session(peer, password=None):
     with peer:
+        # Before taking the only place, so a silent stranger cannot hold it.
+        if not strangers.acquire(timeout=3):
+            return
+        try:
+            peer.settimeout(15)
+            greet(peer, password, throttle)
+            peer.settimeout(None)
+        except (OSError, EOFError, ValueError) as error:
+            if not isinstance(error, EOFError):
+                print("Client not admitted:", error, flush=True)
+            return
+        finally:
+            strangers.release()
         # A reloaded page arrives before its old connection has closed.
         if not busy.acquire(timeout=3):
             return
@@ -89,10 +105,48 @@ def session(peer):
             busy.release()
 
 
-def local(listener):
+def local(listener, password=None):
     while True:
         peer, _ = listener.accept()
-        threading.Thread(target=session, args=(peer,), daemon=True).start()
+        if peer.family == socket.AF_INET:
+            peer.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            # A client that vanished must not block the next one for hours.
+            peer.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            for option, value in ((socket.TCP_KEEPIDLE, 20), (socket.TCP_KEEPINTVL, 10), (socket.TCP_KEEPCNT, 3)):
+                peer.setsockopt(socket.IPPROTO_TCP, option, value)
+        threading.Thread(target=session, args=(peer, password), daemon=True).start()
+
+
+def health():
+    """Ask each part for an answer. An open port alone proves nothing."""
+    def ask(what, family, address, talk):
+        try:
+            with socket.socket(family) as conn:
+                conn.settimeout(4)
+                conn.connect(address)
+                if talk(conn):
+                    return True
+                print(what, "gave a wrong answer")
+        except (OSError, EOFError) as error:
+            print(what, "does not answer:", error or type(error).__name__)
+        return False
+
+    def olo(conn):
+        conn.sendall(b'{"type": "own_input"}\n')
+        return b'"ok"' in conn.recv(4096)
+
+    def page_answers(conn):
+        conn.sendall(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        return conn.recv(4096).startswith(b"HTTP/1.1 200")
+
+    def greeting(conn):
+        return exactly(conn, 12) == b"RFB 003.008\n"
+
+    return all([
+        ask("Olo", socket.AF_UNIX, "/exchange/run/olo-wayland-1.sock", olo),
+        ask("WayVNC", socket.AF_UNIX, "/exchange/view.sock", greeting),
+        ask("The web page", socket.AF_INET, ("127.0.0.1", 6080), page_answers),
+        ask("The VNC port", socket.AF_INET, ("127.0.0.1", 5900), greeting)])
 
 
 def allowed_host(value):
@@ -102,12 +156,16 @@ def allowed_host(value):
     return re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]{1,5})?", value) is not None
 
 
+def throttle():
+    """One wrong guess per second, however many connections make them."""
+    with failures:
+        time.sleep(1)
+
+
 def authentic(value):
     if secrets.compare_digest(value.encode(), key.encode()):
         return True
-    # One wrong guess per second, however many connections make them.
-    with failures:
-        time.sleep(1)
+    throttle()
     return False
 
 
@@ -194,6 +252,8 @@ def run_host(state, container):
 
 if __name__ == "__main__":
     mode = sys.argv[1]
+    if mode == "health":
+        sys.exit(0 if health() else 1)
     if mode == "host":
         assets = Path(sys.argv[2]).resolve()
         state = Path(sys.argv[3])
@@ -212,7 +272,8 @@ if __name__ == "__main__":
         page = HERE / "index.html"
         exchange = Path("/exchange")
         port = 6080
-        # The published host port decides who can reach this.
-        with listen("0.0.0.0") as web:
-            print("Web gateway ready on container port 6080", flush=True)
+        # The published host ports decide who can reach these.
+        with listen("0.0.0.0") as web, socket.create_server(("0.0.0.0", 5900)) as vnc:
+            threading.Thread(target=local, args=(vnc, bytes.fromhex(key)), daemon=True).start()
+            print("Ready: web on container port 6080, VNC on 5900", flush=True)
             web.serve_forever()

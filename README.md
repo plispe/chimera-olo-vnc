@@ -18,7 +18,19 @@ The container refuses to start without a password of at least 8 characters. `OLO
 printf %s 'choose a password' | podman secret create olo-password -
 ```
 
-Whoever knows the password gets a shell in the container, and the container has network access. Keep `127.0.0.1` in the `-p` option: the connection is not encrypted. The page also refuses any address other than `127.0.0.1` or `localhost`. For a remote host, use `ssh -L 6080:127.0.0.1:6080 host` and open the same address locally. One client can connect at a time.
+### With a VNC client
+
+Publish port 5900 as well, or instead of 6080:
+
+```bash
+podman run -d --name olo -p 127.0.0.1:6080:6080 -p 127.0.0.1:5900:5900 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:web
+```
+
+Connect an ordinary VNC client to `127.0.0.1:5900` with the same password. Classic VNC looks at the first 8 characters only, so make those hard to guess, and use plain ASCII there. If port 5900 is taken, `-p 127.0.0.1:5901:5900` works too.
+
+`podman exec olo olo-health` checks that the desktop, WayVNC, the page and the VNC port all answer.
+
+Whoever knows the password gets a shell in the container, and the container has network access. Keep `127.0.0.1` in every `-p` option: neither connection is encrypted. The page refuses any address other than `127.0.0.1` or `localhost`. The VNC port has no such check. For a remote host, use `ssh -L 6080:127.0.0.1:6080 -L 5900:127.0.0.1:5900 host` and connect locally. One client can connect at a time, in the browser or over VNC.
 
 ## Interactive preview on Chimera Linux
 

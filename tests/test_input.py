@@ -1,4 +1,5 @@
 import socket
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -23,7 +24,10 @@ class InputTests(unittest.TestCase):
             ipc.settimeout(1)
             peer.settimeout(1)
             olo.sendall(b'{"type":"ok"}\n')
-            client.sendall(b'RFB 003.008\n\x01\x01{"type":"list_windows"}\n')
+            backend.sendall(b"RFB 003.008\n\x01\x01" + bytes(4)
+                            + struct.pack(">HHB15xI", 1280, 800, 32, 0)
+                            + struct.pack(">BxHHHHHi", 0, 1, 0, 0, 2, 1, 0) + b"\0\0\0\0\1\1\1\1")
+            client.sendall(b'\x01{"type":"list_windows"}\n')
             with self.assertRaisesRegex(ValueError, "Unsupported client message"):
                 adapter(peer, server, ipc)
             self.assertEqual(olo.recv(1024), b'{"type": "own_input"}\n')
