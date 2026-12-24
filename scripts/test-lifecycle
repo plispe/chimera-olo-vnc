@@ -11,6 +11,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 here = Path(__file__).resolve().parent
@@ -211,9 +212,6 @@ def painted(client):
 class WebClient:
     """The socket calls rfb.capture needs, over an authenticated WebSocket."""
     def __init__(self, port, token, host="127.0.0.1"):
-        site, = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"), "chimera-olo-vnc").glob(
-            "python-websockets-*/usr/lib/python*/site-packages")
-        sys.path.insert(0, str(site))
         from websockets.sync.client import connect
         self.conn = connect(f"ws://{host}:{port}/rfb", origin=f"http://{host}:{port}",
                             subprotocols=["olo-" + token], compression=None, open_timeout=8,
@@ -234,7 +232,6 @@ class WebClient:
 def native(port, password):
     """Take a picture with GTK-VNC, an ordinary VNC client. It asks on a terminal."""
     import pty
-    import tempfile
     from PIL import Image
     with tempfile.TemporaryDirectory() as folder:
         picture = Path(folder) / "desktop.png"
@@ -281,6 +278,14 @@ def web(desk):
     """The documented single command, without scripts/start or a host gateway."""
     from rfb import capture
     image = os.environ.get("OLO_WEB_IMAGE", "localhost/chimera-olo-vnc:web")
+    # The image's own copy also serves the test. The host needs none.
+    modules = tempfile.TemporaryDirectory()
+    source = podman("create", image)
+    try:
+        podman("cp", f"{source}:/usr/lib/python3.15/site-packages/websockets", modules.name)
+    finally:
+        podman("rm", source)
+    sys.path.insert(0, modules.name)
     password = "olo Zkouška hesla 42"
     token = password.encode().hex()
 

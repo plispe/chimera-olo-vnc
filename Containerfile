@@ -1,4 +1,6 @@
 ARG BASE
+# Where the Olo programs come from: the compiled stage, or a published image.
+ARG OLO=compiled
 FROM ${BASE} AS runtime-deps
 COPY packaging/runtime-apks.txt /etc/olo-runtime-apks
 # Exclude bundled development files before committing the APK installation layer.
@@ -25,8 +27,13 @@ RUN --mount=type=cache,target=/cache/target,id=olo-release-amd64 \
     bash scripts/build-olo
 RUN llvm-strip --strip-all /out/bin/*
 
-FROM runtime-deps AS runtime
+FROM scratch AS compiled
 COPY --from=builder /out/ /opt/olo/
+
+FROM ${OLO} AS olo
+
+FROM runtime-deps AS runtime
+COPY --from=olo /opt/olo/ /opt/olo/
 ENV PATH="/opt/olo/bin:${PATH}" OLO_DATA=/opt/olo/data
 COPY --chmod=755 scripts/session.sh /opt/olo/session.sh
 # scripts/start mounts a private host directory here.
