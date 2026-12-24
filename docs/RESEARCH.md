@@ -57,4 +57,4 @@ Builder může obsahovat nightly Rust, hlavičky, Git LFS a sestavovací nástro
 
 ## Hranice průzkumu
 
-Ověřeny byly zdroje, lokální index APK, metadata registru a stav forku. Zatím neproběhlo stažení OCI image, sestavení v kontejneru ani test živého VNC klienta. Velikost výsledku, spotřeba a kompatibilita protokolů zůstávají otevřené.
+Ověřeny byly zdroje, lokální index APK, metadata registru a stav forku. Po průzkumu jsme stáhli připnutý amd64 základ přes skopeo s ověřením digestu a zkontrolovali jeho vrstvu. Test živého VNC na hostiteli je popsán v [předávce](HANDOFF.md). Zbývá sestavení vlastního image, měření spotřeby a ověření vstupu.

@@ -2,13 +2,17 @@
 
 Jedna vzdálená plocha Olo v malém kontejneru s Chimera Linuxem. Cílem je připojit se VNC klientem, otevřít Terminal a po odpojení se vrátit do stejného sezení.
 
-**Stav k 24. 12. 2026** · průzkum a plán. Kontejner, VNC spojení ani publikovaný image zatím neexistují. [Olo na Chimeře](https://github.com/plispe/olo/blob/4e76e6aa9ef80e6397ea9466ea49f6d97d65bc8b/tools/dev/chimera) už má vlastní prostředí pro headless testy.
+**Stav k 24. 12. 2026** · WayVNC 0.10.2 přenesl obraz Olo 1280 × 800 přes privátní Unix socket. Po odpojení a otevření DeskCalc prošlo porovnání nového snímku s plochou Olo. Ovládání zatím blokuje chybějící protokol virtuální myši. Produkční image zatím neexistuje.
 
-[Technický průzkum](docs/RESEARCH.md) · [Plán a návaznosti](docs/ROADMAP.md) · [Milníky](https://github.com/plispe/chimera-olo-vnc/milestones) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)
+**[Začni tady: návod pro dalšího agenta](docs/HANDOFF.md)** · [Průzkum](docs/RESEARCH.md) · [Plán](docs/ROADMAP.md) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)
 
-## První rozhodnutí
+## Další úkol
 
-Začni [#1](https://github.com/plispe/chimera-olo-vnc/issues/1) a [#2](https://github.com/plispe/chimera-olo-vnc/issues/2) v samostatném klonu Olo. Ověř, ke kterým protokolům má přístup důvěryhodný klient v soukromém sezení. Olo umí snímat obraz, ale jeho proxy tuto možnost skrývá. U vstupu zatím chybí důkaz podpory virtuální myši. Samotné spuštění VNC serveru úspěch neprokáže.
+V [#5](https://github.com/plispe/chimera-olo-vnc/issues/5) ověř podporu virtuálního ukazatele omezenou na důvěryhodný backend. Pro reprodukci po sestavení sousedního klonu Olo použij `scripts/with-wayvnc --rfb` a `scripts/with-wayvnc --input-check`. Druhý příkaz nyní reprodukuje chybu.
+
+## Pravidlo pro velikost
+
+Finální image smí obsahovat pouze runtime. Použij nezávislou poslední fázi s povoleným seznamem balíčků a souborů. Kompilátory, hlavičky, cache, zdrojové kódy, nástroje pro testy a volitelný webový klient musí zůstat mimo všechny vrstvy výchozího image. Před vydáním proveď [kontrolu #22](https://github.com/plispe/chimera-olo-vnc/issues/22).
 
 ## Rozsah první verze
 

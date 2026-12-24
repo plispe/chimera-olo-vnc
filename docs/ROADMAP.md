@@ -24,6 +24,7 @@ Sestavit z čistých zdrojů oddělený build a runtime pro linux/amd64.
 | [#7 Sestavit výběr Olo v čistém builderu](https://github.com/plispe/chimera-olo-vnc/issues/7) | #6 |
 | [#8 Odvodit seznam runtime knihoven a dat](https://github.com/plispe/chimera-olo-vnc/issues/8) | #7 |
 | [#9 Zabalit samostatný runtime a změřit velikost](https://github.com/plispe/chimera-olo-vnc/issues/9) | #5, #8 |
+| [#22 Ověřit čistotu všech vrstev runtime image a hlídat velikost](https://github.com/plispe/chimera-olo-vnc/issues/22) | #9 |
 
 ## [03 · Izolované sezení](https://github.com/plispe/chimera-olo-vnc/milestone/3)
 
@@ -43,7 +44,7 @@ Dodat první použitelný lokální kontejner s ověřeným přístupem.
 | --- | --- |
 | [#13 Nastavit autentizaci a hranice sítě](https://github.com/plispe/chimera-olo-vnc/issues/13) | #5, #10 |
 | [#14 Propojit VNC s privátním sezením a ověřit reconnect](https://github.com/plispe/chimera-olo-vnc/issues/14) | #12, #13 |
-| [#15 Přidat stavovou kontrolu a opakovatelný integrační test](https://github.com/plispe/chimera-olo-vnc/issues/15) | #14 |
+| [#15 Přidat stavovou kontrolu a opakovatelný integrační test](https://github.com/plispe/chimera-olo-vnc/issues/15) | #14, #22 |
 | [#16 Popsat první lokální spuštění a omezení MVP](https://github.com/plispe/chimera-olo-vnc/issues/16) | #15 |
 
 ## [05 · Volitelný webový klient](https://github.com/plispe/chimera-olo-vnc/milestone/5)
@@ -63,4 +64,4 @@ Změřit náklady, otestovat izolaci a připravit opakovatelné aktualizace.
 | --- | --- |
 | [#19 Změřit klidovou spotřebu a odezvu](https://github.com/plispe/chimera-olo-vnc/issues/19) | #16 |
 | [#20 Ověřit volitelnou persistenci a izolaci](https://github.com/plispe/chimera-olo-vnc/issues/20) | #16 |
-| [#21 Připravit CI a pravidla pro aktualizace](https://github.com/plispe/chimera-olo-vnc/issues/21) | #15 |
+| [#21 Připravit CI a pravidla pro aktualizace](https://github.com/plispe/chimera-olo-vnc/issues/21) | #15, #22 |
