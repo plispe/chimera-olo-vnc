@@ -61,8 +61,11 @@ def inspect(root):
     if any(p.is_relative_to("opt/olo/web") for p in files):
         expected |= set((packaging / "web.snapshot").read_text().splitlines())
     compare("APK", expected, installed)
-    compare("Olo", set((packaging / "bin.txt").read_text().splitlines()),
-            {p.name for p in files if p.parent == PurePosixPath("opt/olo/bin")})
+    programs = {p.name for p in files if p.parent == PurePosixPath("opt/olo/bin")}
+    expected = set((packaging / "bin.txt").read_text().splitlines())
+    apps = set((packaging / "apps.txt").read_text().splitlines())
+    # The full image has all of the apps, the others none.
+    compare("Olo", expected | apps if programs & apps else expected, programs)
     print(f"{len(installed)} APKs, {sum(files.values())} regular file bytes")
     for path in sorted(files, key=files.get, reverse=True)[:12]:
         print(files[path], path)

@@ -58,6 +58,29 @@ class VncAuthTests(unittest.TestCase):
                                  (2, b"\0\0\0\1", [PermissionError]))
         self.assertEqual(self.client(b"RFB 003.008\n", None, None), (1, bytes(4), []))
 
+    def test_taken_place_is_explained(self):
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            theirs.settimeout(15)
+            errors = []
+
+            def serve():
+                try:
+                    greet(theirs, b"password", admit=lambda: False)
+                except PermissionError as error:
+                    errors.append(error)
+            worker = threading.Thread(target=serve)
+            worker.start()
+            ours.settimeout(2)
+            ours.sendall(b"RFB 003.008\n\x02")
+            exactly(ours, 14)
+            ours.sendall(answer(b"password", exactly(ours, 16)))
+            self.assertEqual(exactly(ours, 4), b"\0\0\0\1")
+            self.assertIn(b"Another client", exactly(ours, int.from_bytes(exactly(ours, 4))))
+            worker.join(3)
+            self.assertEqual(len(errors), 1)
+            self.assertGreaterEqual(theirs.gettimeout(), 60, "too little time to type a password")
+
     def test_security_cannot_be_skipped(self):
         ours, theirs = socket.socketpair()
         with ours, theirs:

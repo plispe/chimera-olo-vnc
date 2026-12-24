@@ -9,6 +9,7 @@ import threading
 import re
 import time
 
+import cursor
 from keyboard import Keyboard
 from vncauth import exactly, greet
 
@@ -118,20 +119,24 @@ def adapter(peer, server, ipc):
         # Whether the client wants to share is not its choice: one at a time.
         read(1)
         send(b"\x01")
-        peer.sendall(first_picture(server))
+        picture = first_picture(server)
+        pixel_format = picture[4:20]
+        peer.sendall(picture)
         server.settimeout(None)
         threading.Thread(target=forward, daemon=True).start()
         mask = 0
         keys = Keyboard()
-        threading.Thread(target=refresh, daemon=True).start()
+        wants_cursor = started = False
         while kind := incoming.read(1):
             if kind == b"\x00":
-                send(kind + read(19))
+                message = read(19)
+                pixel_format = message[3:]
+                send(kind + message)
             elif kind == b"\x02":
                 count = struct.unpack(">xH", read(3))[0]
                 if count > 256:
                     raise ValueError("Too many encodings")
-                read(4 * count)
+                wants_cursor = cursor.ENCODING in struct.unpack(f">{count}i", read(4 * count))
                 # Avoid extensions with additional client message types.
                 send(struct.pack(">BxHi", 2, 1, 0))
             elif kind == b"\x06":
@@ -140,7 +145,15 @@ def adapter(peer, server, ipc):
                     raise ValueError("Clipboard too large")
                 read(size)
             elif kind == b"\x03":
-                send(kind + read(9))
+                message = read(9)
+                if not started:
+                    # WayVNC has nothing to say before the first request, so
+                    # this cannot land in the middle of one of its messages.
+                    started = True
+                    if wants_cursor:
+                        peer.sendall(cursor.shape(pixel_format))
+                    threading.Thread(target=refresh, daemon=True).start()
+                send(kind + message)
             elif kind == b"\x04":
                 down, symbol = struct.unpack(">B2xI", read(7))
                 if down > 1:

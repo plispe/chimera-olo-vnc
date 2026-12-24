@@ -14,3 +14,5 @@
 !scripts/olo-health
 !web/
 !web/index.html
+!scripts/build-apps
+!scripts/cursor.py
