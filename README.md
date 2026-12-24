@@ -8,6 +8,10 @@ Build the image below once. Run `scripts/start` on a Chimera amd64 host with roo
 
 The gateway serves noVNC 1.6.0 on 127.0.0.1:6080 and verifies the WebSocket origin and a random session key. One client can connect at a time. Local RFB 3.8 clients with Unix socket support can use `$XDG_RUNTIME_DIR/chimera-olo-vnc/client.sock` instead. No TCP VNC port is open. The container has no network. The host downloads web assets separately at startup. The preview supports a US keymap, a fixed display and raw frames. Clipboard, remote access and full keyboard layout support remain open.
 
+### Native VNC window
+
+Close the browser tab and run `scripts/view` on the same host. The GTK-VNC viewer uses the private Unix socket with the RFB shared flag set. It requires Python 3, PyGObject, GTK 3 and GTK-VNC 2.0 introspection bindings. Closing the window leaves the session running. Only one viewer can connect at a time.
+
 ## Try the container
 
 On Linux amd64, use rootless Podman, Bash and Python 3 with Pillow on the host. The build downloads the pinned Olo source. The smoke test can also use Pillow from a prepared sibling Olo checkout.

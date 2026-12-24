@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Open the local Olo session in GTK-VNC without a TCP listener."""
+import os
+import socket
+import sys
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkVnc", "2.0")
+from gi.repository import Gtk, GtkVnc
+
+path = Path(os.environ["XDG_RUNTIME_DIR"]) / "chimera-olo-vnc/client.sock"
+window = Gtk.Window(title="Olo Desktop")
+window.set_default_size(1100, 688)
+display = GtkVnc.Display()
+display.set_shared_flag(True)
+display.set_scaling(True)
+display.set_force_size(False)
+window.add(display)
+window.connect("destroy", Gtk.main_quit)
+
+
+def disconnected(view):
+    print("Disconnected. Close any other viewer or browser tab and check scripts/start.", file=sys.stderr)
+    Gtk.main_quit()
+
+
+display.connect("vnc-disconnected", disconnected)
+display.connect("vnc-initialized", lambda view: print("Connected to Olo", flush=True))
+with socket.socket(socket.AF_UNIX) as client:
+    try:
+        client.connect(str(path))
+    except OSError as error:
+        sys.exit(f"{path}: {error}. Check scripts/start.")
+    if not display.open_fd(client.detach()):
+        sys.exit("GTK-VNC could not open the session socket.")
+window.show_all()
+display.grab_focus()
+Gtk.main()
