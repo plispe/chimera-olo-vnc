@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Start, break and repair disposable sessions. Never touches the default one.
+
+Each scenario has its own name and port, so they run at the same time.
+Pass scenario names to run only those.
+"""
+import os
+from pathlib import Path
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+here = Path(__file__).resolve().parent
+root = here.parent
+version = "%d.%d" % sys.version_info[:2]
+olo = Path(os.environ.get("OLO_SRC", root.parent / "olo"))
+sys.path[:0] = [str(here), str(olo / f"target/chimera-local/sys/usr/lib/python{version}/site-packages")]
+run = Path(os.environ["XDG_RUNTIME_DIR"])
+
+
+def podman(*args, check=True):
+    return subprocess.run(["podman", *args], capture_output=True, text=True, check=check).stdout.strip()
+
+
+def until(what, test, seconds=20):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            if value := test():
+                return value
+        except (OSError, EOFError, ValueError):
+            pass
+        time.sleep(0.2)
+    raise AssertionError(f"Timed out: {what}")
+
+
+class Desk:
+    def __init__(self, scenario, port):
+        self.name, self.port = f"olo-test-{scenario}-{os.getpid()}", port
+        self.state = run / self.name
+        self.env = {**os.environ, "OLO_NAME": self.name, "OLO_PORT": str(port)}
+
+    def script(self, command, ok=True):
+        result = subprocess.run([str(here / command)], env=self.env, capture_output=True, text=True, timeout=90)
+        if ok != (result.returncode == 0):
+            raise AssertionError(f"{command} returned {result.returncode}\n{result.stdout}{result.stderr}")
+        return result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+
+    def id(self):
+        return podman("container", "inspect", "-f", "{{.Id}}", self.name)
+
+    def pid(self, program):
+        for line in podman("top", self.name, "hpid", "args").splitlines()[1:]:
+            pid, command = line.split(None, 1)
+            if Path(command.split()[0]).name == program:
+                return int(pid)
+        return None
+
+    def gateway(self):
+        return int((self.state / "pid").read_text())
+
+    def frame(self):
+        from rfb import capture
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(8)
+            client.connect(str(self.state / "client.sock"))
+            return capture(client, None)
+
+    def type(self, marker):
+        """Type a command in the open Terminal and look for its effect."""
+        from rfb import capture
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(8)
+            client.connect(str(self.state / "client.sock"))
+            capture(client, None)
+            for symbol in [0xff0d, *map(ord, f"touch /tmp/{marker}"), 0xff0d]:
+                for pressed in (1, 0):
+                    client.sendall(struct.pack(">BB2xI", 4, pressed, symbol))
+            until(f"Terminal runs touch {marker}", lambda: subprocess.run(
+                ["podman", "exec", self.name, "test", "-f", f"/tmp/{marker}"], capture_output=True).returncode == 0, 8)
+
+    def browser(self, url):
+        """Connect as the page does, with the key from a saved link."""
+        base, key = url.split("/#")
+        with socket.create_connection(("127.0.0.1", self.port), 5) as conn:
+            conn.sendall((f"GET /rfb HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {base}\r\n"
+                          "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                          "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                          f"Sec-WebSocket-Protocol: olo-{key}\r\n\r\n").encode())
+            data = b""
+            while block := conn.recv(4096):
+                data += block
+                if b"RFB 003.008" in data:
+                    return data.startswith(b"HTTP/1.1 101")
+        return False
+
+    def gone(self):
+        assert not self.state.exists(), f"{self.state} was left behind"
+        assert subprocess.run(["podman", "container", "exists", self.name]).returncode == 1, "container was left behind"
+        with socket.socket() as probe:
+            assert probe.connect_ex(("127.0.0.1", self.port)), "gateway still listens"
+
+
+def restart(desk):
+    url = desk.script("start")
+    first = desk.id()
+    assert desk.script("start") == url and desk.id() == first, "second start was not a no-op"
+    desk.type("one")
+    desk.type("two")
+    assert desk.browser(url)
+    assert not desk.browser(url[:-4] + "AAAA"), "a wrong key was accepted"
+    assert desk.script("restart") == url and desk.id() != first
+    until("saved link works after scripts/restart", lambda: desk.browser(url))
+    desk.type("three")
+    gateway = desk.gateway()
+    podman("restart", desk.name)
+    until("saved link works after podman restart", lambda: desk.browser(url))
+    until("Terminal is back after podman restart", lambda: desk.pid("olo-terminal"))
+    until("desktop is ready", (desk.state / "exchange/ready").exists)
+    desk.type("four")
+    assert desk.gateway() == gateway
+    started = time.monotonic()
+    podman("stop", "-t", "10", desk.name)
+    assert time.monotonic() - started < 9, "SIGTERM was ignored"
+    code = podman("container", "inspect", "-f", "{{.State.ExitCode}}", desk.name)
+    assert code == "0", f"exit code {code}"
+    desk.script("stop")
+    desk.gone()
+    desk.script("stop")
+
+
+def crash(desk):
+    url = desk.script("start")
+    first = desk.id()
+    terminal = desk.pid("olo-terminal")
+    os.kill(desk.gateway(), signal.SIGKILL)
+    assert desk.script("start") == url and desk.id() == first, "gateway repair replaced the desktop"
+    desk.type("gateway")
+    for program in ("wayvnc", "olo-app-server"):
+        old = desk.pid(program)
+        os.kill(old, signal.SIGKILL)
+        until(f"{program} runs again", lambda: desk.pid(program) not in (None, old))
+        until(f"frames after {program}", desk.frame)
+        assert desk.pid("olo-terminal") == terminal, f"Terminal did not survive {program}"
+        desk.type(program)
+    assert desk.id() == first
+
+
+def ended(desk):
+    url = desk.script("start")
+    gateway = desk.gateway()
+    os.kill(desk.pid("olo-session"), signal.SIGKILL)
+    until("container ends", lambda: podman("container", "inspect", "-f", "{{.State.Running}}", desk.name) == "false")
+    log = subprocess.run(["podman", "logs", desk.name], capture_output=True, text=True)
+    assert "olo-session ended" in log.stdout + log.stderr, "no reason in the log"
+    until("gateway follows the desktop", lambda: not Path(f"/proc/{gateway}").exists(), 40)
+    assert desk.script("start") == url
+    desk.type("again")
+    # What a logout or `podman rm` leaves behind.
+    podman("rm", "-f", desk.name)
+    assert desk.script("start") == url
+    desk.type("more")
+
+
+def refuse(desk):
+    with socket.socket() as other:
+        other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        other.bind(("127.0.0.1", desk.port))
+        other.listen()
+        desk.script("start", ok=False)
+    desk.gone()
+    podman("create", "--name", desk.name, os.environ.get("OLO_IMAGE", "localhost/chimera-olo-vnc:probe"))
+    foreign = desk.id()
+    desk.script("start", ok=False)
+    desk.script("stop", ok=False)
+    assert desk.id() == foreign, "removed a container it did not create"
+    podman("rm", desk.name)
+    desk.script("stop")
+
+
+SCENARIOS = {"restart": (restart, 6181), "crash": (crash, 6182), "ended": (ended, 6183), "refuse": (refuse, 6184)}
+
+
+def one(scenario):
+    test, port = SCENARIOS[scenario]
+    desk = Desk(scenario, port)
+    started = time.monotonic()
+    try:
+        test(desk)
+        desk.script("stop")
+        desk.gone()
+    except BaseException:
+        logs = subprocess.run(["podman", "logs", "--tail", "30", desk.name], capture_output=True, text=True)
+        print(logs.stdout, logs.stderr, file=sys.stderr)
+        if (desk.state / "web.log").exists():
+            print((desk.state / "web.log").read_text(), file=sys.stderr)
+        subprocess.run([str(here / "stop")], env=desk.env)
+        raise
+    (run / f"{desk.name}.lock").unlink()
+    print(f"{scenario}: passed in {time.monotonic() - started:.0f} s")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--one"]:
+        one(sys.argv[2])
+        sys.exit()
+    jobs = {s: subprocess.Popen([sys.executable, "-B", __file__, "--one", s], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True) for s in sys.argv[1:] or SCENARIOS}
+    failed = []
+    for scenario, job in jobs.items():
+        output = job.communicate()[0]
+        print(output, end="")
+        if job.returncode:
+            failed.append(scenario)
+    sys.exit("Failed: " + ", ".join(failed) if failed else 0)

@@ -4,9 +4,9 @@ Run a headless [Olo desktop](https://github.com/plispe/olo/tree/chimera-linux) o
 
 ## Interactive preview on Chimera Linux
 
-Build the image below once. Run `scripts/start` on a Chimera amd64 host with rootless Podman, Python 3.15, apk, curl and tar. Open the private link printed by the script in a browser on the same host. Retrieve it again with `cat "$XDG_RUNTIME_DIR/chimera-olo-vnc/url"`. Treat the full link as a password. Close the tab to disconnect. Reopen the link to resume. Run `scripts/stop` to discard the desktop and its temporary files.
+Build the image below once. Run `scripts/start` on a Chimera amd64 host with rootless Podman, Python 3.15, apk, curl and tar. Open the private link printed by the script in a browser on the same host. Retrieve it again with `cat "$XDG_RUNTIME_DIR/chimera-olo-vnc/url"`. Treat the full link as a password. Close the tab to disconnect. Reopen the link to resume. `scripts/start` is safe to repeat: it prints the link of a running session and repairs a stopped gateway. `scripts/restart` replaces the desktop and keeps the link. Run `scripts/stop` to discard the desktop, the link and its temporary files.
 
-The gateway serves noVNC 1.6.0 on 127.0.0.1:6080 and verifies the WebSocket origin and a random session key. One client can connect at a time. Local RFB 3.8 clients with Unix socket support can use `$XDG_RUNTIME_DIR/chimera-olo-vnc/client.sock` instead. No TCP VNC port is open. The container has no network. The host downloads web assets separately at startup. The preview supports a US keymap, a fixed display and raw frames. Clipboard, remote access and full keyboard layout support remain open.
+The gateway serves noVNC 1.6.0 on 127.0.0.1:6080 and verifies the WebSocket origin and a random session key. One client can connect at a time. Local RFB 3.8 clients with Unix socket support can use `$XDG_RUNTIME_DIR/chimera-olo-vnc/client.sock` instead. No TCP VNC port is open. The container has no network. The host downloads web assets once and keeps them in `~/.cache/chimera-olo-vnc`. The preview supports a US keymap, a fixed display and raw frames. Clipboard, remote access and full keyboard layout support remain open.
 
 ### Native VNC window
 
@@ -21,7 +21,9 @@ scripts/image -t localhost/chimera-olo-vnc:probe
 scripts/smoke localhost/chimera-olo-vnc:probe desktop.png
 ```
 
-If you already have the image, run only the second command. The test saves a screenshot and removes its temporary container. It opens no TCP port. Running the image directly starts the base shell until the session entrypoint is ready.
+If you already have the image, run only the second command. The test saves a screenshot and removes its temporary container. It opens no TCP port. The image starts the desktop by itself, but only offers it on a private socket in `/exchange`. Use `scripts/start` to connect.
+
+A preview build is published as `docker.io/petrpliska/chimera-olo-vnc:probe`. To use it without building, pull it and set `OLO_IMAGE=docker.io/petrpliska/chimera-olo-vnc:probe` for `scripts/start`.
 
 ## First release
 

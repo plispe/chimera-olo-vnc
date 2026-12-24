@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
+# Discard the desktop, its gateway and its private link. Safe to repeat.
 set -euo pipefail
-state=${XDG_RUNTIME_DIR:?}/chimera-olo-vnc
-[[ -d $state && ! -L $state ]] || exit 0
-if [[ -s $state/pid ]]; then
-    pid=$(cat "$state/pid")
-    if [[ $pid =~ ^[0-9]+$ && -r /proc/$pid/cmdline ]] && grep -aq 'scripts/gateway.py' "/proc/$pid/cmdline"; then
-        kill "$pid"
-    fi
-fi
-if [[ -s $state/id ]]; then
-    id=$(cat "$state/id")
-    [[ $id =~ ^[0-9a-f]{64}$ ]]
-    podman stop --ignore "$id"
-fi
+cd "$(dirname "$0")/.."
+source scripts/lib.sh
+take_lock
+[[ ! -L $state ]] || { echo "$state is a symlink" >&2; exit 1; }
+remove_container
+stop_gateway
 rm -rf -- "$state"
