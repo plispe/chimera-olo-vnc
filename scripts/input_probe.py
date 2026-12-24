@@ -1,4 +1,5 @@
 """Local RFB 3.8 adapter for a 1280x800 session with a US keymap."""
+import contextlib
 import json
 from pathlib import Path
 import socket
@@ -46,7 +47,36 @@ def pointer(old, mask, x, y):
     return events
 
 
+@contextlib.contextmanager
+def closing_event(event):
+    try:
+        yield
+    finally:
+        event.set()
+
+
 def adapter(peer, server, ipc):
+    sending = threading.Lock()
+    closed = threading.Event()
+
+    def send(data):
+        with sending:
+            server.sendall(data)
+
+    def refresh():
+        """Ask for whole frames soon after connecting.
+
+        WayVNC answers its first client with a grey frame before it has
+        captured anything, then sends only what changes on top of it.
+        """
+        for delay in (0.3, 0.7, 2):
+            if closed.wait(delay):
+                return
+            try:
+                send(struct.pack(">BBHHHH", 3, 0, 0, 0, 1280, 800))
+            except OSError:
+                return
+
     def forward():
         try:
             while data := server.recv(65536):
@@ -59,7 +89,7 @@ def adapter(peer, server, ipc):
             except OSError:
                 pass
 
-    with peer, ipc, ipc.makefile("rb") as replies, peer.makefile("rb") as incoming:
+    with closing_event(closed), peer, ipc, ipc.makefile("rb") as replies, peer.makefile("rb") as incoming:
         def request(**msg):
             ipc.sendall(json.dumps(msg).encode() + b"\n")
             if json.loads(replies.readline(4096)) != {"type": "ok"}:
@@ -76,25 +106,26 @@ def adapter(peer, server, ipc):
         for packet in [b"RFB 003.008\n", b"\x01", b"\x01"]:
             if read(len(packet)) != packet:
                 raise ValueError("Unexpected client handshake")
-            server.sendall(packet)
+            send(packet)
         mask = 0
+        threading.Thread(target=refresh, daemon=True).start()
         while kind := incoming.read(1):
             if kind == b"\x00":
-                server.sendall(kind + read(19))
+                send(kind + read(19))
             elif kind == b"\x02":
                 count = struct.unpack(">xH", read(3))[0]
                 if count > 256:
                     raise ValueError("Too many encodings")
                 read(4 * count)
                 # Avoid extensions with additional client message types.
-                server.sendall(struct.pack(">BxHi", 2, 1, 0))
+                send(struct.pack(">BxHi", 2, 1, 0))
             elif kind == b"\x06":
                 size = struct.unpack(">3xI", read(7))[0]
                 if size > 65536:
                     raise ValueError("Clipboard too large")
                 read(size)
             elif kind == b"\x03":
-                server.sendall(kind + read(9))
+                send(kind + read(9))
             elif kind == b"\x04":
                 down, symbol = struct.unpack(">B2xI", read(7))
                 if symbol not in KEYS:

@@ -2,7 +2,27 @@
 
 Run a headless [Olo desktop](https://github.com/plispe/olo/tree/chimera-linux) on Chimera Linux with rootless Podman. The desktop uses its own Wayland compositor and Mesa software rendering. No host GPU or display socket is needed.
 
+## Run it
+
+On Linux amd64 with rootless Podman:
+
+```bash
+podman run -d --name olo -p 127.0.0.1:6080:6080 -e OLO_PASSWORD='choose a password' docker.io/petrpliska/chimera-olo-vnc:web
+```
+
+Open http://127.0.0.1:6080 and enter the password. `podman stop olo` ends the desktop, `podman start olo` brings up a new one, and `podman rm -f olo` removes it. Read `podman logs olo` if the page does not appear.
+
+The container refuses to start without a password of at least 8 characters. `OLO_PASSWORD` is visible in `podman inspect`. To avoid that, store the password as a secret once and replace `-e …` with `--secret olo-password`:
+
+```bash
+printf %s 'choose a password' | podman secret create olo-password -
+```
+
+Whoever knows the password gets a shell in the container, and the container has network access. Keep `127.0.0.1` in the `-p` option: the connection is not encrypted. The page also refuses any address other than `127.0.0.1` or `localhost`. For a remote host, use `ssh -L 6080:127.0.0.1:6080 host` and open the same address locally. One client can connect at a time.
+
 ## Interactive preview on Chimera Linux
+
+This keeps the container without any network. The gateway runs on the host instead.
 
 Build the image below once. Run `scripts/start` on a Chimera amd64 host with rootless Podman, Python 3.15, apk, curl and tar. Open the private link printed by the script in a browser on the same host. Retrieve it again with `cat "$XDG_RUNTIME_DIR/chimera-olo-vnc/url"`. Treat the full link as a password. Close the tab to disconnect. Reopen the link to resume. `scripts/start` is safe to repeat: it prints the link of a running session and repairs a stopped gateway. `scripts/restart` replaces the desktop and keeps the link. Run `scripts/stop` to discard the desktop, the link and its temporary files.
 
@@ -18,6 +38,7 @@ On Linux amd64, use rootless Podman, Bash and Python 3 with Pillow on the host. 
 
 ```bash
 scripts/image -t localhost/chimera-olo-vnc:probe
+scripts/image --target web -t localhost/chimera-olo-vnc:web
 scripts/smoke localhost/chimera-olo-vnc:probe desktop.png
 ```
 
@@ -27,7 +48,7 @@ A preview build is published as `docker.io/petrpliska/chimera-olo-vnc:probe`. To
 
 ## First release
 
-We plan to support one user per container, one display at 1×, a private D-Bus, authenticated VNC on host loopback, clean shutdown and reconnection to the same desktop. The first release excludes GDM, X11 sessions, browsers, audio forwarding, clipboard sharing, persistent profiles and hardware acceleration. A separate noVNC profile will follow.
+We plan to support one user per container, one display at 1×, a private D-Bus, authenticated VNC on host loopback, clean shutdown and reconnection to the same desktop. The browser client comes in the separate `web` image. The first release excludes GDM, X11 sessions, browsers, audio forwarding, clipboard sharing, persistent profiles and hardware acceleration.
 
 Keep compilers, headers, source trees, Cargo caches and test tools out of every runtime layer. Audit the exported image before distribution. Changes to Olo itself belong in [the Chimera fork](https://github.com/plispe/olo/tree/chimera-linux).
 

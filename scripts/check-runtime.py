@@ -57,7 +57,10 @@ def inspect(root):
                 if item.isfile():
                     files[path] = item.size
     packaging = HERE.parent / "packaging"
-    compare("APK", set((packaging / "runtime.snapshot").read_text().splitlines()), installed)
+    expected = set((packaging / "runtime.snapshot").read_text().splitlines())
+    if any(p.is_relative_to("opt/olo/web") for p in files):
+        expected |= set((packaging / "web.snapshot").read_text().splitlines())
+    compare("APK", expected, installed)
     compare("Olo", set((packaging / "bin.txt").read_text().splitlines()),
             {p.name for p in files if p.parent == PurePosixPath("opt/olo/bin")})
     print(f"{len(installed)} APKs, {sum(files.values())} regular file bytes")

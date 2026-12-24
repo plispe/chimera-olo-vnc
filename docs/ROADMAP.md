@@ -38,7 +38,7 @@ Run one private desktop without host services. A headless image starts and serve
 
 ## [04 · Local VNC access](https://github.com/plispe/chimera-olo-vnc/milestone/4)
 
-Provide authenticated access through noVNC and a native client. The current preview works on loopback. Authentication remains open.
+Provide authenticated access through noVNC and a native client. The current preview works on loopback. The `web` image requires a password. Broader client and keyboard support remain open.
 
 | Issue | Depends on |
 | --- | --- |
@@ -49,7 +49,7 @@ Provide authenticated access through noVNC and a native client. The current prev
 
 ## [05 · Optional web client](https://github.com/plispe/chimera-olo-vnc/milestone/5)
 
-Serve a loopback noVNC preview from host-side assets. Production asset packaging and access control remain open.
+Serve noVNC from the separate `web` image with one `podman run` command. The default image has no web parts.
 
 | Issue | Depends on |
 | --- | --- |

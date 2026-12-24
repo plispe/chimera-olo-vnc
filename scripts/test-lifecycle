@@ -107,6 +107,11 @@ class Desk:
 def restart(desk):
     url = desk.script("start")
     first = desk.id()
+    # The very first client of a new WayVNC is the one that saw a grey screen.
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(8)
+        client.connect(str(desk.state / "client.sock"))
+        painted(client)
     assert desk.script("start") == url and desk.id() == first, "second start was not a no-op"
     desk.type("one")
     desk.type("two")
@@ -165,6 +170,138 @@ def ended(desk):
     desk.type("more")
 
 
+def painted(client):
+    """Watch like a real viewer: one whole frame, then only changes."""
+    from PIL import Image
+    data = bytearray()
+
+    def read(size):
+        while len(data) < size:
+            block = client.recv(65536)
+            if not block:
+                raise EOFError("RFB connection closed")
+            data.extend(block)
+        result = bytes(data[:size])
+        del data[:size]
+        return result
+
+    read(12)
+    client.sendall(b"RFB 003.008\n")
+    read(read(1)[0])
+    client.sendall(b"\x01")
+    read(4)
+    client.sendall(b"\x01")
+    width, height, length = struct.unpack(">HH16xI", read(24))
+    read(length)
+    client.sendall(struct.pack(">B3xBBBBHHHBBB3x", 0, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0))
+    client.sendall(struct.pack(">BxHi", 2, 1, 0) + struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
+    image = Image.new("RGB", (width, height))
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        for _ in range(struct.unpack(">xxH", read(4))[0]):
+            x, y, w, h = struct.unpack(">HHHH4x", read(12))
+            image.paste(Image.frombytes("RGB", (w, h), read(w * h * 4), "raw", "BGRX"), (x, y))
+        grey = sum(n for n, colour in image.getcolors(1 << 20) if colour == (96, 96, 96))
+        if grey < width * height / 100:
+            return
+        client.sendall(struct.pack(">BBHHHH", 3, 1, 0, 0, width, height))
+    raise AssertionError(f"{grey} pixels were never painted")
+
+
+class WebClient:
+    """The socket calls rfb.capture needs, over an authenticated WebSocket."""
+    def __init__(self, port, token, host="127.0.0.1"):
+        site, = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"), "chimera-olo-vnc").glob(
+            "python-websockets-*/usr/lib/python*/site-packages")
+        sys.path.insert(0, str(site))
+        from websockets.sync.client import connect
+        self.conn = connect(f"ws://{host}:{port}/rfb", origin=f"http://{host}:{port}",
+                            subprotocols=["olo-" + token], compression=None, open_timeout=8)
+        self.data = b""
+
+    def recv(self, size):
+        while not self.data:
+            self.data = self.conn.recv(timeout=8)
+        block, self.data = self.data[:size], self.data[size:]
+        return block
+
+    def sendall(self, data):
+        self.conn.send(data)
+
+
+def web(desk):
+    """The documented single command, without scripts/start or a host gateway."""
+    from rfb import capture
+    image = os.environ.get("OLO_WEB_IMAGE", "localhost/chimera-olo-vnc:web")
+    password = "Zkouška hesla 42"
+    token = password.encode().hex()
+
+    def launch(*args, ok=True):
+        result = subprocess.run(["podman", "run", "--name", desk.name, "-p", f"127.0.0.1:{desk.port}:6080", *args, image],
+                                capture_output=True, text=True, timeout=30)
+        assert ok == (result.returncode == 0), result.stderr
+        return result.stdout + result.stderr
+
+    def http(path, headers=()):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", desk.port, timeout=8)
+        conn.request("GET", path, headers=dict(headers))
+        return conn.getresponse().status
+
+    def type_marker(marker):
+        client = WebClient(desk.port, token)
+        with client.conn:
+            capture(client, None)
+            for symbol in [0xff0d, *map(ord, f"touch /tmp/{marker}"), 0xff0d]:
+                for pressed in (1, 0):
+                    client.sendall(struct.pack(">BB2xI", 4, pressed, symbol))
+            until(f"Terminal runs touch {marker}", lambda: subprocess.run(
+                ["podman", "exec", desk.name, "test", "-f", f"/tmp/{marker}"], capture_output=True).returncode == 0, 8)
+
+    try:
+        assert "Set a password" in launch("--rm", ok=False)
+        assert "at least 8" in launch("--rm", "-e", "OLO_PASSWORD=short", ok=False)
+        launch("-d", "-e", "OLO_PASSWORD=" + password)
+        until("page is served", lambda: http("/") == 200)
+        assert http("/", {"Host": "192.0.2.1:6080"}) == 403, "served a name other than loopback"
+        assert http("/login", {"Authorization": "Bearer " + token}) == 200
+        for wrong in ("", token[:-2], token + "00"):
+            assert http("/login", {"Authorization": "Bearer " + wrong}) == 403
+            try:
+                WebClient(desk.port, wrong or "x").conn.close()
+            except Exception as error:
+                assert "403" in str(error), error
+            else:
+                raise AssertionError("a wrong password was accepted")
+        client = WebClient(desk.port, token)
+        with client.conn:
+            painted(client)
+        type_marker("one")
+        type_marker("two")
+        os.kill(desk.pid("python3"), signal.SIGKILL)
+        until("gateway runs again", lambda: http("/") == 200)
+        type_marker("three")
+        podman("restart", "-t", "10", desk.name)
+        until("page is back", lambda: http("/") == 200)
+        until("desktop is back", (lambda: type_marker("four") or True))
+        log = subprocess.run(["podman", "logs", desk.name], capture_output=True, text=True)
+        assert password not in log.stdout + log.stderr and token not in log.stdout + log.stderr, "password in the log"
+        started = time.monotonic()
+        podman("rm", "-f", "-t", "10", desk.name)
+        assert time.monotonic() - started < 9, "SIGTERM was ignored"
+        # The same with a mounted secret and no extra privileges.
+        subprocess.run(["podman", "secret", "create", desk.name, "-"], input=password + "\n", text=True,
+                       check=True, capture_output=True)
+        launch("-d", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--secret", f"{desk.name},target=olo-password")
+        until("page is served", lambda: http("/") == 200)
+        until("frame with a secret", lambda: type_marker("five") or True)
+    finally:
+        if sys.exc_info()[0]:
+            print(podman("logs", "--tail", "15", desk.name, check=False), file=sys.stderr)
+        subprocess.run(["podman", "rm", "-f", "-t", "5", "--ignore", desk.name], capture_output=True)
+        subprocess.run(["podman", "secret", "rm", desk.name], capture_output=True)
+
+
 def refuse(desk):
     with socket.socket() as other:
         other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -181,7 +318,7 @@ def refuse(desk):
     desk.script("stop")
 
 
-SCENARIOS = {"restart": (restart, 6181), "crash": (crash, 6182), "ended": (ended, 6183), "refuse": (refuse, 6184)}
+SCENARIOS = {"restart": (restart, 6181), "crash": (crash, 6182), "ended": (ended, 6183), "refuse": (refuse, 6184), "web": (web, 6185)}
 
 
 def one(scenario):

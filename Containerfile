@@ -33,3 +33,20 @@ COPY --chmod=755 scripts/session.sh /opt/olo/session.sh
 RUN install -d -o 1000 -g 1000 -m 700 /exchange
 USER 1000:1000
 ENTRYPOINT ["/opt/olo/session.sh"]
+
+# Python unpacks the archive. The base has no tar.
+FROM runtime-deps AS novnc
+ARG NOVNC NOVNC_SHA
+ADD --checksum=sha256:${NOVNC_SHA} https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v${NOVNC} /novnc.tar.gz
+RUN mkdir -p /src /out && python3 -m tarfile -e /novnc.tar.gz /src && cd "/src/noVNC-${NOVNC}" && \
+    cp -R core vendor LICENSE.txt /out/
+
+# Desktop and browser access in one container. See packaging/web.snapshot.
+FROM runtime AS web
+ARG WEBSOCKETS
+USER 0:0
+RUN apk add --no-cache "python-websockets=${WEBSOCKETS}"
+COPY --from=novnc /out/ /opt/olo/web/noVNC/
+COPY --chmod=644 scripts/gateway.py scripts/input_probe.py web/index.html /opt/olo/web/
+USER 1000:1000
+EXPOSE 6080

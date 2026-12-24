@@ -4,8 +4,9 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 source scripts/lib.sh
-websockets=python-websockets-17.4-r1
-novnc=1.6.0
+source packaging/web.env
+websockets=python-websockets-$WEBSOCKETS
+novnc=$NOVNC
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/chimera-olo-vnc
 assets=$cache/$websockets-novnc-$novnc
 if [[ ! -d $assets ]]; then
@@ -17,7 +18,7 @@ if [[ ! -d $assets ]]; then
         apk fetch "${websockets/websockets-/websockets=}"
         apk extract --no-chown "$websockets.apk"
         curl -fsSL "https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v$novnc" -o novnc.tar.gz
-        echo '5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa  novnc.tar.gz' | sha256sum -c -
+        echo "$NOVNC_SHA  novnc.tar.gz" | sha256sum -c -
         tar xzf novnc.tar.gz
     ) >&2
     # Another instance may have finished first.
@@ -25,7 +26,7 @@ if [[ ! -d $assets ]]; then
 fi
 export PYTHONPATH="$assets/usr/lib/python3.15/site-packages"
 rm -f -- "$state/url"
-setsid python3 -B scripts/gateway.py "$assets/noVNC-$novnc" "$state" "$port" "$name" \
+setsid python3 -B scripts/gateway.py host "$assets/noVNC-$novnc" "$state" "$port" "$name" \
     </dev/null >> "$state/web.log" 2>&1 9>&- &
 echo "$!" > "$state/pid"
 for i in {1..50}; do
