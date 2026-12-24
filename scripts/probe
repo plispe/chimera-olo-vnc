@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 case ${1:-} in
-    ""|--rfb|--input-check) ;;
-    *) echo "Usage: scripts/probe [--rfb|--input-check]" >&2; exit 2 ;;
+    ""|--rfb|--input-check|--interactive) ;;
+    *) echo "Usage: scripts/probe [--rfb|--input-check|--interactive]" >&2; exit 2 ;;
 esac
 probe_dir=$(cd "$(dirname "$0")" && pwd)
 cd "${OLO_SRC:-$(dirname "$0")/../../olo}"
@@ -63,6 +63,21 @@ if [[ -n ${1:-} ]]; then
     done
     [[ -S $sock ]] || { cat "$TSESSION_DIR/wayvnc.log"; exit 1; }
     sleep 1
+    if [[ $1 == --interactive ]]; then
+        ts run probe "$CARGO_TARGET_DIR/debug/olo-terminal" -e /bin/sh -c \
+            'printf "\033[?1002h\033[?1006h"; touch "$1.ready"; read -r answer; printf "%s\n" "$answer" > "$1"; sleep 30' sh "$TSESSION_DIR/answer"
+        for i in {1..100}; do
+            [[ ! -f $TSESSION_DIR/answer.ready ]] || break
+            sleep 0.1
+        done
+        [[ -f $TSESSION_DIR/answer.ready ]]
+        for phase in drop shift reconnect; do
+            sleep 0.4
+            ts shot probe "$TSESSION_DIR/terminal.png"
+            timeout 20 /usr/bin/python3 -B "$probe_dir/input_probe.py" "$TSESSION_DIR" "$phase"
+        done
+        exit 0
+    fi
     ts shot probe "$TSESSION_DIR/before-reference.png"
     timeout 12 /usr/bin/python3 "$probe_dir/rfb.py" "$sock" "$TSESSION_DIR/before.png" "$TSESSION_DIR/before-reference.png"
     ts run probe "$CARGO_TARGET_DIR/debug/olo-deskcalc"
