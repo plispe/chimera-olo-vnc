@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Launch only the test session inside the image. No host sockets or devices.
+set -euo pipefail
+image=${1:?local test image}
+dir=$(mktemp -d /tmp/olo-frame.XXXXXXXX)
+trap 'rm -rf -- "$dir"' EXIT
+here=$(cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="${OLO_SRC:-$here/../../olo}/target/chimera-local/sys/usr/lib/python$(/usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')/site-packages"
+podman run --userns=keep-id:uid=1000,gid=1000 -v "$dir:/exchange:rw" --rm -i --network none --read-only --cap-drop=ALL \
+    --security-opt=no-new-privileges --tmpfs /tmp:rw,mode=1777,size=256m \
+    --timeout 40 --entrypoint /bin/sh "$image" -s <<'SH' &
+set -eu
+umask 077
+test "$(id -u)" != 0
+test ! -e /dev/dri
+for tool in cc clang cargo rustc git make; do
+    if command -v "$tool"; then exit 1; fi
+done
+export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run
+export OLO_HEADLESS_RENDERER=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+export VK_LOADER_DRIVERS_SELECT='lvp*' LP_NUM_THREADS=2
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+export DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/run/bus
+mkdir "$HOME" "$XDG_RUNTIME_DIR"
+export XDG_CONFIG_HOME=$HOME/.config
+mkdir -p "$XDG_CONFIG_HOME/olo"
+echo '{"display":{"scale":1.0}}' > "$XDG_CONFIG_HOME/olo/app_server.json"
+cd "$XDG_RUNTIME_DIR"
+wait_for() {
+    count=0
+    until test -S "$1"; do
+        kill -0 "$2" || exit 1
+        count=$((count+1))
+        if test "$count" -gt 100; then echo "Missing $1" >&2; exit 1; fi
+        sleep 0.1
+    done
+}
+olo-bus "$DBUS_SESSION_BUS_ADDRESS" &
+wait_for bus "$!"
+olo-session --headless 1280x800 &
+session=$!
+wait_for olo-wayland-1-direct "$session"
+export WAYLAND_DISPLAY=olo-wayland-1-direct
+wayvnc -C /dev/null -u -d -R /exchange/view.sock &
+vnc=$!
+wait_for /exchange/view.sock "$vnc"
+sleep 2
+kill -0 "$session"
+kill -0 "$vnc"
+for program in olo-deskbar olo-tracker; do
+    found=false
+    for exe in /proc/[0-9]*/exe; do
+        if test "$(readlink "$exe" || true)" = "/opt/olo/bin/$program"; then found=true; fi
+    done
+    "$found" || { echo "Missing $program" >&2; exit 1; }
+done
+export WAYLAND_DISPLAY=wayland-1 OLO_SOCKET=$XDG_RUNTIME_DIR/olo-wayland-1.sock
+olo-terminal -e /bin/sh -c 'echo ready > /exchange/terminal; sleep 20' &
+echo "Headless shell and WayVNC socket ready"
+for i in $(seq 1 150); do
+    if test -f /exchange/done; then exit 0; fi
+    sleep 0.1
+done
+exit 1
+SH
+pid=$!
+for i in {1..300}; do
+    [[ ! -s $dir/terminal ]] || break
+    kill -0 "$pid" || { wait "$pid"; exit 1; }
+    sleep 0.1
+done
+if [[ -s $dir/terminal ]] && timeout 12 /usr/bin/python3 "$here/rfb.py" "$dir/view.sock" "$dir/frame.png"; then
+    touch "$dir/done"
+    wait "$pid"
+    if [[ -n ${2:-} ]]; then cp "$dir/frame.png" "$2"; fi
+else
+    touch "$dir/done"
+    wait "$pid" || true
+    echo "Missing Terminal shell or RFB frame" >&2
+    exit 1
+fi

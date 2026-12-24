@@ -44,10 +44,12 @@ def capture(conn, expected):
             if encoding or not w or not h or x + w > width or y + h > height:
                 raise ValueError((x, y, w, h, encoding))
             image.paste(Image.frombytes("RGB", (w, h), read(w * h * 4), "raw", "BGRX"), (x, y))
-        error = ImageStat.Stat(ImageChops.difference(image, expected)).mean
+        error = ImageStat.Stat(ImageChops.difference(image, expected)).mean if expected is not None else [0]
         if max(error) < 1 and any(lo != hi for lo, hi in image.getextrema()):
             return image
         time.sleep(0.1)
+    if expected is None:
+        raise ValueError("No nonuniform RFB frame")
     raise ValueError(f"Frame differs from Olo screenshot, mean error {error}")
 
 
@@ -55,5 +57,6 @@ if __name__ == "__main__":
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(8)
         client.connect(sys.argv[1])
-        capture(client, Image.open(sys.argv[3]).convert("RGB")).save(sys.argv[2])
+        reference = Image.open(sys.argv[3]).convert("RGB") if len(sys.argv) > 3 else None
+        capture(client, reference).save(sys.argv[2])
         print("RFB frame:", sys.argv[2])
