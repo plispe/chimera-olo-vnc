@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Host diagnostic only. Never use an inherited Wayland display.
+set -euo pipefail
+umask 077
+cd "${OLO_SRC:-$(dirname "$0")/../../olo}"
+root=$PWD/target/chimera-local
+export CARGO_TARGET_DIR=$root/build OLO_DATA=$root/data
+export PATH="$root/sys/usr/bin:$PATH" LD_LIBRARY_PATH="$root/sys/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PYTHONPATH="$root/sys/usr/lib/python$(/usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')/site-packages"
+unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY OLO_SOCKET DBUS_SESSION_BUS_ADDRESS TSESSION_GPU TSESSION_BUSD TSESSION_SESSION_EXE
+export TSESSION_PROFILE=debug
+for bin in olo-bus olo-session olo-app-server olo-wlproxy olo-deskbar olo-tracker; do
+    [[ -x $CARGO_TARGET_DIR/debug/$bin ]] || { echo "Missing $bin. Run bash tools/dev/chimera build in Olo." >&2; exit 1; }
+done
+command -v wayland-info >/dev/null
+TSESSION_DIR=$(mktemp -d /tmp/olo-vnc.XXXXXXXX)
+export TSESSION_DIR
+echo "Private logs: $TSESSION_DIR"
+git rev-parse HEAD > "$TSESSION_DIR/olo-revision"
+ts() { /usr/bin/python3 tools/dev/tsession "$@"; }
+trap 'ts stop probe' EXIT
+ts start probe 1280x800 --scale 1 --session --shell --owner "$$"
+export XDG_RUNTIME_DIR="$TSESSION_DIR/run"
+display=$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["WAYLAND_DISPLAY"])' "$TSESSION_DIR/desks/probe/env.json")
+[[ $display =~ ^wayland-[0-9]+$ ]]
+direct=olo-$display-direct
+for name in "$display" "$direct"; do
+    [[ -S $XDG_RUNTIME_DIR/$name ]] || { echo "Missing $name" >&2; exit 1; }
+    WAYLAND_DISPLAY=$name timeout 8 wayland-info > "$TSESSION_DIR/$name.info"
+    grep -Fq "'wl_compositor'" "$TSESSION_DIR/$name.info"
+    grep -Fq "'xdg_wm_base'" "$TSESSION_DIR/$name.info"
+    echo "[$name]"
+    grep -E "^interface: '(wl_(output|seat|shm)|ext_.*(capture|copy).*|zwlr_(screencopy|virtual_pointer).*|zwp_virtual_keyboard.*)'" "$TSESSION_DIR/$name.info" || true
+done
+if command -v wayvnc >/dev/null; then wayvnc --version; fi
