@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd /recipe
+source versions.env
+export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_TOOLCHAIN=$NIGHTLY
+export RUSTFLAGS="-C target-feature=-crt-static -L native=/recipe/lib" CXXSTDLIB=c++
+mkdir lib
+builtins=$(cc --print-libgcc-file-name)
+test -f "$builtins"
+printf 'INPUT(%s -lunwind)\n' "$builtins" > lib/libgcc_s.so
+export LIBRARY_PATH=/recipe/lib
+echo 'INPUT(-lc++ -lc++abi)' > lib/libstdc++.so
+git init -q /src
+cd /src
+git fetch --depth 1 https://github.com/plispe/olo.git "$OLO_REV"
+git checkout -q --detach FETCH_HEAD
+[[ $(git rev-parse HEAD) == "$OLO_REV" ]]
+echo "$LOCK_SHA  Cargo.lock" | sha256sum -c -
+grep -Fx "channel = \"$NIGHTLY\"" rust-toolchain.toml
+url=https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-musl/rustup-init
+curl -fsSLo rustup-init "$url"
+curl -fsSL "$url.sha256" | sha256sum -c -
+chmod +x rustup-init
+./rustup-init -y --no-modify-path --default-host x86_64-unknown-linux-musl --default-toolchain none
+rustup toolchain install "$NIGHTLY" --profile minimal
+export CARGO_TARGET_DIR=/cache/target
+args=()
+while read -r bin; do args+=(--bin "$bin"); done < /recipe/packaging/bin.txt
+cargo build --release --locked -j 6 -p app_server -p olo-bus -p olo-session -p olo-wlproxy \
+    -p olo-deskbar -p olo-tracker -p olo-terminal "${args[@]}"
+/recipe/scripts/stage /src /cache/target/release /out

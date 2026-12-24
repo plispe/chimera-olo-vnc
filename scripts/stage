@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+src=$(realpath "${1:?Olo source}")
+release=$(realpath "${2:?release directory}")
+out=${3:?new output directory}
+mkdir "$out"
+mkdir -p "$out/bin" "$out/data"
+while read -r bin; do
+    file=$release/$bin
+    [[ -f $file && -x $file && ! -L $file ]]
+    readelf -l "$file" | grep 'ld-musl-x86_64.so.1' >/dev/null
+    llvm-strip --strip-debug -o "$out/bin/$bin" "$file"
+    chmod 755 "$out/bin/$bin"
+done < packaging/bin.txt
+cp "$src/LICENSE" "$out/"
+for dir in fonts icons themes/beos; do
+    mkdir -p "$out/data/$dir"
+    cp -R "$src/data/$dir/." "$out/data/$dir/"
+done
+mkdir "$out/data/words"
+cp "$src/data/words/en.txt" "$out/data/words/"
+[[ -z $(find "$out" -type l -print -quit) ]]
+if grep -rl '^version https://git-lfs.github.com/spec/v1$' "$out/data"; then
+    echo "Missing LFS data" >&2
+    exit 1
+fi

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source versions.env
+exec podman build --platform linux/amd64 --build-arg "BASE=$BASE" "$@" .

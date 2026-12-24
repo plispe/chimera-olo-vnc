@@ -1,0 +1,8 @@
+*
+!Containerfile
+!packaging/
+!packaging/*.txt
+!versions.env
+!scripts/
+!scripts/stage
+!scripts/build-olo
