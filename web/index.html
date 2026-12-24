@@ -9,31 +9,70 @@ main { height:100dvh }
 /* The raw RFB adapter sends no cursor shape. Override noVNC's inline cursor: none. */
 main canvas { cursor: default !important }
 p { position:absolute; top:40%; width:100%; text-align:center }
+form { position:absolute; top:35%; width:100%; text-align:center }
+input, button { font:inherit; padding:.4em .6em }
+[hidden] { display:none }
 </style>
-<main></main><p>Connecting to Olo…</p>
+<main></main><p role="status"></p>
+<form hidden>
+<input type="text" name="username" value="olo" autocomplete="username" hidden>
+<label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+<button>Connect</button>
+</form>
 <script type="module">
 import RFB from '/core/rfb.js';
 const message = document.querySelector('p');
-const key = location.hash.slice(1);
-if (!key) {
-    message.textContent = 'Open the private link printed by scripts/start.';
+const form = document.querySelector('form');
+const byPassword = 'LOGIN_MODE' === 'container';
+const say = text => { message.hidden = !text; message.textContent = text; };
+
+// The desktop outlives a connection, and the credential outlives a restart.
+let wait = 1000;
+function connect(key) {
+    const client = new RFB(document.querySelector('main'), 'ws://' + location.host + '/rfb',
+                           {wsProtocols: ['olo-' + key]});
+    client.scaleViewport = true;
+    client.resizeSession = false;
+    client.addEventListener('connect', () => { wait = 1000; say(''); client.focus(); });
+    client.addEventListener('disconnect', () => {
+        say('Disconnected. Trying again… Close other clients, or check that the desktop is running.');
+        setTimeout(() => login(key), wait);
+        wait = Math.min(wait * 2, 10000);
+    });
+}
+async function login(key) {
+    let status = 0;
+    try {
+        status = (await fetch('/login', {headers: {Authorization: 'Bearer ' + key}})).status;
+    } catch { /* Not reachable yet. */ }
+    if (status === 403) {
+        sessionStorage.removeItem('olo');
+        say(byPassword ? 'Wrong password.' : 'This link is no longer valid. Run scripts/start for a new one.');
+        form.hidden = !byPassword;
+        if (byPassword) form.password.focus();
+        return;
+    }
+    if (status === 200 && byPassword) sessionStorage.setItem('olo', key);
+    connect(key);
+}
+form.addEventListener('submit', event => {
+    event.preventDefault();
+    const bytes = new TextEncoder().encode(form.password.value);
+    form.password.value = '';
+    form.hidden = true;
+    say('Connecting to Olo…');
+    login(Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(''));
+});
+// Survive a page reload, but not a closed tab.
+const saved = byPassword ? sessionStorage.getItem('olo') : location.hash.slice(1);
+if (saved) {
+    say('Connecting to Olo…');
+    login(saved);
+} else if (byPassword) {
+    form.hidden = false;
+    form.password.focus();
 } else {
-    // The desktop outlives this connection, and the link outlives a restart.
-    let wait = 1000;
-    const connect = () => {
-        const client = new RFB(document.querySelector('main'), 'ws://' + location.host + '/rfb',
-                               {wsProtocols: ['olo-' + key]});
-        client.scaleViewport = true;
-        client.resizeSession = false;
-        client.addEventListener('connect', () => { wait = 1000; message.hidden = true; client.focus(); });
-        client.addEventListener('disconnect', () => {
-            message.hidden = false;
-            message.textContent = 'Disconnected. Trying again… Close other clients, or check scripts/start.';
-            setTimeout(connect, wait);
-            wait = Math.min(wait * 2, 10000);
-        });
-    };
-    connect();
+    say('Open the private link printed by scripts/start.');
 }
 </script>
 </html>

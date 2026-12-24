@@ -2,4 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source versions.env
-exec podman build --platform linux/amd64 --build-arg "BASE=$BASE" "$@" .
+source packaging/web.env
+# The default image has no web parts. Pass --target web for the other one.
+exec podman build --platform linux/amd64 --target runtime --build-arg "BASE=$BASE" \
+    --build-arg "WEBSOCKETS=$WEBSOCKETS" --build-arg "NOVNC=$NOVNC" --build-arg "NOVNC_SHA=$NOVNC_SHA" "$@" .
