@@ -1,0 +1,9 @@
+bash curl git gmake pkgconf cmake python nasm patchelf
+llvm23-clang-default llvm23-lld-default llvm23-binutils-default
+llvm23-clang-rt-devel llvm23-runtimes-devel libgcc-chimera-devel musl-devel
+wayland-devel libxkbcommon-devel libinput-devel udev-devel mesa-gbm-devel
+libglvnd-devel libdrm-devel libseat-devel pixman-devel libdisplay-info-devel
+freetype-devel harfbuzz-devel fontconfig-devel xz-devel bzip2-devel pipewire-devel
+elfutils-devel zstd-devel libexpat-devel pcre2-devel glib-devel libpng-devel
+brotli-devel libevdev-devel libwacom-devel elogind-devel libxml2-devel
+libpciaccess-devel linux-headers graphite2-devel
