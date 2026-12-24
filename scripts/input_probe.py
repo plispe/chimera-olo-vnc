@@ -1,4 +1,4 @@
-"""Private RFB 3.8 test adapter for the fixed 1280x800 US keyboard fixture."""
+"""Local RFB 3.8 adapter for a 1280x800 session with a US keymap."""
 import json
 from pathlib import Path
 import socket
@@ -13,6 +13,24 @@ KEYS = {ord(c): start + i for start, row in (
     (2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm")
 ) for i, c in enumerate(row)}
 KEYS.update({0xff0d: 28, 0xffe1: 42, 0xffe3: 29, 32: 57})
+
+
+for plain, shifted, codes in [
+    ("1234567890-=", "!@#$%^&*()_+", range(2, 14)),
+    ("[]", "{}", [26, 27]),
+    (";'`", ':"~', [39, 40, 41]),
+    ("\\", "|", [43]),
+    (",./", "<>?", [51, 52, 53]),
+]:
+    for base, upper, code in zip(plain, shifted, codes, strict=True):
+        KEYS[ord(base)] = KEYS[ord(upper)] = code
+for letter in "abcdefghijklmnopqrstuvwxyz":
+    KEYS[ord(letter.upper())] = KEYS[ord(letter)]
+KEYS.update({0xff08: 14, 0xff09: 15, 0xff1b: 1, 0xffff: 111, 0xffe2: 54,
+             0xffe4: 97, 0xffe9: 56, 0xffea: 100, 0xffeb: 125, 0xffec: 126,
+             0xff50: 102, 0xff51: 105, 0xff52: 103, 0xff53: 106, 0xff54: 108,
+             0xff55: 104, 0xff56: 109, 0xff57: 107, 0xff63: 110, 0xff8d: 28})
+KEYS.update({0xffbe + i: code for i, code in enumerate([*range(59, 69), 87, 88])})
 
 
 def pointer(old, mask, x, y):
@@ -64,15 +82,24 @@ def adapter(peer, server, ipc):
             if kind == b"\x00":
                 server.sendall(kind + read(19))
             elif kind == b"\x02":
-                data = read(7)
-                if data != struct.pack(">xHi", 1, 0):
-                    raise ValueError("Expected raw frames")
-                server.sendall(kind + data)
+                count = struct.unpack(">xH", read(3))[0]
+                if count > 256:
+                    raise ValueError("Too many encodings")
+                read(4 * count)
+                # Avoid extensions with additional client message types.
+                server.sendall(struct.pack(">BxHi", 2, 1, 0))
+            elif kind == b"\x06":
+                size = struct.unpack(">3xI", read(7))[0]
+                if size > 65536:
+                    raise ValueError("Clipboard too large")
+                read(size)
             elif kind == b"\x03":
                 server.sendall(kind + read(9))
             elif kind == b"\x04":
                 down, symbol = struct.unpack(">B2xI", read(7))
-                if down > 1 or symbol not in KEYS:
+                if symbol not in KEYS:
+                    continue
+                if down > 1:
                     raise ValueError("Unsupported key")
                 request(type="synthetic", events=[dict(type="key", key=KEYS[symbol], pressed=bool(down))])
             elif kind == b"\x05":
