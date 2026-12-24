@@ -10,6 +10,7 @@ import re
 import time
 
 from keyboard import Keyboard
+from vncauth import exactly, greet
 
 
 def pointer(old, mask, x, y):
@@ -33,7 +34,34 @@ def closing_event(event):
         event.set()
 
 
+def first_picture(server):
+    """Wait until WayVNC has captured the desktop. Return its ServerInit.
+
+    Its first client gets a plain grey frame, then only what changes.
+    """
+    start = exactly(server, 24)
+    width, height, bits, length = struct.unpack(">HHB15xI", start)
+    if (width, height, bits) != (1280, 800, 32) or length > 4096:
+        raise ValueError("Unexpected WayVNC display")
+    start += exactly(server, length)
+    server.sendall(struct.pack(">BxHi", 2, 1, 0))
+    for _ in range(20):
+        server.sendall(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
+        plain = True
+        for _ in range(struct.unpack(">xxH", exactly(server, 4))[0]):
+            w, h, encoding = struct.unpack(">4xHHi", exactly(server, 12))
+            if encoding or w > width or h > height:
+                raise ValueError("Unexpected WayVNC frame")
+            pixels = exactly(server, w * h * 4)
+            plain = plain and pixels == pixels[:4] * (w * h)
+        if not plain:
+            break
+        time.sleep(0.05)
+    return start
+
+
 def adapter(peer, server, ipc):
+    """Serve a client that has passed greet()."""
     sending = threading.Lock()
     closed = threading.Event()
 
@@ -44,8 +72,7 @@ def adapter(peer, server, ipc):
     def refresh():
         """Ask for whole frames soon after connecting.
 
-        WayVNC answers its first client with a grey frame before it has
-        captured anything, then sends only what changes on top of it.
+        WayVNC may still hold a picture from before nobody was watching.
         """
         for delay in (0.3, 0.7, 2):
             if closed.wait(delay):
@@ -80,11 +107,20 @@ def adapter(peer, server, ipc):
             return data
 
         request(type="own_input")
+        # WayVNC listens on a private socket and asks for no password.
+        server.settimeout(5)
+        send(exactly(server, 12))
+        if 1 not in exactly(server, exactly(server, 1)[0]):
+            raise ValueError("Unexpected WayVNC security")
+        send(b"\x01")
+        if exactly(server, 4) != bytes(4):
+            raise ValueError("WayVNC refused the connection")
+        # Whether the client wants to share is not its choice: one at a time.
+        read(1)
+        send(b"\x01")
+        peer.sendall(first_picture(server))
+        server.settimeout(None)
         threading.Thread(target=forward, daemon=True).start()
-        for packet in [b"RFB 003.008\n", b"\x01", b"\x01"]:
-            if read(len(packet)) != packet:
-                raise ValueError("Unexpected client handshake")
-            send(packet)
         mask = 0
         keys = Keyboard()
         threading.Thread(target=refresh, daemon=True).start()
@@ -113,6 +149,8 @@ def adapter(peer, server, ipc):
                     request(type="synthetic", events=events)
             elif kind == b"\x05":
                 buttons, x, y = struct.unpack(">BHH", read(5))
+                # Some clients report the back button or a point past the edge.
+                buttons, x, y = buttons & 127, min(x, 1279), min(y, 799)
                 request(type="synthetic", events=pointer(mask, buttons, x, y))
                 mask = buttons
             else:
@@ -137,6 +175,7 @@ def run(root, disconnect):
 
         def serve():
             try:
+                greet(peer)
                 adapter(peer, server, ipc)
             except Exception as exc:
                 errors.append(exc)

@@ -38,7 +38,7 @@ Run one private desktop without host services. A headless image starts and serve
 
 ## [04 · Local VNC access](https://github.com/plispe/chimera-olo-vnc/milestone/4)
 
-Provide authenticated access through noVNC and a native client. The current preview works on loopback. The `web` image requires a password. Typing follows the client keyboard layout. A published RFB port for native clients remains open.
+Provide authenticated access through noVNC and a native client. The current preview works on loopback. The `web` image requires a password. Typing follows the client keyboard layout. The `web` image also offers a password-protected VNC port for native clients.
 
 | Issue | Depends on |
 | --- | --- |

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Exit 0 if the desktop, WayVNC, the web page and the VNC port all answer.
+exec python3 -B /opt/olo/web/gateway.py health

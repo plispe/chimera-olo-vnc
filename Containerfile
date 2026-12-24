@@ -47,6 +47,7 @@ ARG WEBSOCKETS
 USER 0:0
 RUN apk add --no-cache "python-websockets=${WEBSOCKETS}"
 COPY --from=novnc /out/ /opt/olo/web/noVNC/
-COPY --chmod=644 scripts/gateway.py scripts/input_probe.py scripts/keyboard.py web/index.html /opt/olo/web/
+COPY --chmod=644 scripts/gateway.py scripts/input_probe.py scripts/keyboard.py scripts/vncauth.py web/index.html /opt/olo/web/
+COPY --chmod=755 scripts/olo-health /usr/local/bin/olo-health
 USER 1000:1000
-EXPOSE 6080
+EXPOSE 6080 5900

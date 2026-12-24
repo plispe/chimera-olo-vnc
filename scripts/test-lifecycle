@@ -231,6 +231,36 @@ class WebClient:
         self.conn.send(data)
 
 
+def native(port, password):
+    """Take a picture with GTK-VNC, an ordinary VNC client. It asks on a terminal."""
+    import pty
+    import tempfile
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as folder:
+        picture = Path(folder) / "desktop.png"
+        child, terminal = pty.fork()
+        if not child:
+            os.execvp("timeout", ["timeout", "15", "gvnccapture", f"127.0.0.1:{port - 5900}", str(picture)])
+        said = b""
+        try:
+            while block := os.read(terminal, 4096):
+                said += block
+                # Anything typed before the prompt is thrown away.
+                if b"assword" in said:
+                    os.write(terminal, password.encode() + b"\n")
+                    said = b""
+        except OSError:
+            pass
+        os.close(terminal)
+        status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+        if status or not picture.exists():
+            return None
+        with Image.open(picture) as image:
+            colours = image.convert("RGB").getcolors(1 << 20)
+            assert len(colours) > 9, "GTK-VNC saw a plain frame"
+            return image.size
+
+
 def typing(text):
     """The key messages of a Czech keyboard writing text into /tmp/czech."""
     shift, altgr, control = 0xffe1, 0xfe03, 0xffe3
@@ -251,11 +281,12 @@ def web(desk):
     """The documented single command, without scripts/start or a host gateway."""
     from rfb import capture
     image = os.environ.get("OLO_WEB_IMAGE", "localhost/chimera-olo-vnc:web")
-    password = "Zkouška hesla 42"
+    password = "olo Zkouška hesla 42"
     token = password.encode().hex()
 
     def launch(*args, ok=True):
-        result = subprocess.run(["podman", "run", "--name", desk.name, "-p", f"127.0.0.1:{desk.port}:6080", *args, image],
+        result = subprocess.run(["podman", "run", "--name", desk.name, "-p", f"127.0.0.1:{desk.port}:6080",
+                                 "-p", f"127.0.0.1:{desk.port + 50}:5900", *args, image],
                                 capture_output=True, text=True, timeout=30)
         assert ok == (result.returncode == 0), result.stderr
         return result.stdout + result.stderr
@@ -281,6 +312,8 @@ def web(desk):
         assert "has 5 characters and needs at least 8" in launch("--rm", "-e", "OLO_PASSWORD=short", ok=False)
         launch("-d", "-e", "OLO_PASSWORD=" + password)
         until("page is served", lambda: http("/") == 200)
+        # An ordinary client that keeps the first frame it gets.
+        assert native(desk.port + 50, password) == (1280, 800), "GTK-VNC got no picture"
         assert http("/", {"Host": "192.0.2.1:6080"}) == 403, "served a name other than loopback"
         assert http("/login", {"Authorization": "Bearer " + token}) == 200
         for wrong in ("", token[:-2], token + "00"):
@@ -303,6 +336,20 @@ def web(desk):
             for symbol, pressed in typing(written):
                 client.sendall(struct.pack(">BB2xI", 4, pressed, symbol))
             until("Czech text arrives", lambda: podman("exec", desk.name, "cat", "/tmp/czech", check=False) == written, 8)
+        healthy = lambda: subprocess.run(["podman", "exec", desk.name, "olo-health"], capture_output=True).returncode == 0
+        assert healthy()
+        with socket.create_connection(("127.0.0.1", desk.port + 50), 5) as silent:
+            silent.recv(12)
+            assert native(desk.port + 50, password) == (1280, 800), "GTK-VNC got no picture"
+        assert native(desk.port + 50, "wrong-one") is None, "a wrong VNC password was accepted"
+        type_marker("after-vnc")
+        compositor = desk.pid("olo-app-server")
+        os.kill(compositor, signal.SIGSTOP)
+        try:
+            assert not healthy(), "a frozen compositor passed as healthy"
+        finally:
+            os.kill(compositor, signal.SIGCONT)
+        until("healthy again", healthy)
         os.kill(desk.pid("python3"), signal.SIGKILL)
         until("gateway runs again", lambda: http("/") == 200)
         type_marker("three")
