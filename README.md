@@ -2,13 +2,13 @@
 
 Jedna vzdálená plocha Olo v malém kontejneru s Chimera Linuxem. Cílem je připojit se VNC klientem, otevřít Terminal a po odpojení se vrátit do stejného sezení.
 
-**Stav k 24. 12. 2026** · WayVNC 0.10.2 přenesl obraz Olo 1280 × 800 přes privátní Unix socket. Po odpojení a otevření DeskCalc prošlo porovnání nového snímku s plochou Olo. Ovládání zatím blokuje chybějící protokol virtuální myši. Produkční image zatím neexistuje.
+**Stav k 24. 12. 2026** · WayVNC 0.10.2 přenesl obraz Olo 1280 × 800 přes privátní Unix socket. Po odpojení a otevření DeskCalc prošlo porovnání nového snímku s plochou Olo. Testovací adaptér přenesl přes RFB tažení, kliknutí, kolečko i text do Terminalu. Produkční image zatím neexistuje.
 
 **[Začni tady: návod pro dalšího agenta](docs/HANDOFF.md)** · [Průzkum](docs/RESEARCH.md) · [Plán](docs/ROADMAP.md) · [Issues](https://github.com/plispe/chimera-olo-vnc/issues)
 
 ## Další úkol
 
-V [#5](https://github.com/plispe/chimera-olo-vnc/issues/5) ověř podporu virtuálního ukazatele omezenou na důvěryhodný backend. Pro reprodukci po sestavení sousedního klonu Olo použij `scripts/with-wayvnc --rfb` a `scripts/with-wayvnc --input-check`. Druhý příkaz nyní reprodukuje chybu.
+Po sestavení sousedního klonu Olo spusť `scripts/with-wayvnc --interactive`. Test používá interního klienta a privátní sockety. V [#5](https://github.com/plispe/chimera-olo-vnc/issues/5) zbývá připojit běžného klienta a ověřit úplné mapování kláves.
 
 ## Pravidlo pro velikost
 

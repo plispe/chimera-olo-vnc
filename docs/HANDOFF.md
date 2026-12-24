@@ -1,10 +1,10 @@
 # Předávka implementace
 
-Poslední ověření 24. 12. 2026 na Chimera Linuxu x86_64. Cílem je co nejmenší image pro jednoho uživatele. **Žádné build závislosti v žádné vrstvě finálního image.** VNC nyní přenáší obraz z izolovaného sezení na hostiteli. Zatím chybí vzdálený vstup, produkční kontejner a síťová autentizace.
+Poslední ověření 24. 12. 2026 na Chimera Linuxu x86_64. Cílem je co nejmenší image pro jednoho uživatele. **Žádné build závislosti v žádné vrstvě finálního image.** VNC nyní přenáší obraz z izolovaného sezení na hostiteli. Vstup funguje v izolovaném testu. Zatím chybí podpora běžného klienta, produkční kontejner a síťová autentizace.
 
 ## Co udělat jako první
 
-1. V [#5](https://github.com/plispe/chimera-olo-vnc/issues/5) vyřeš virtuální ukazatel. Nejprve zopakuj níže uvedený negativní test. Neztrácej čas novou implementací přenosu obrazu. WayVNC přes přímý socket funguje.
+1. V [#5](https://github.com/plispe/chimera-olo-vnc/issues/5) navazuj na test `scripts/with-wayvnc --interactive`. Neztrácej čas novou implementací přenosu obrazu. WayVNC přes přímý socket funguje.
 2. Nezávisle můžeš připravit [#6](https://github.com/plispe/chimera-olo-vnc/issues/6) a [#7](https://github.com/plispe/chimera-olo-vnc/issues/7). Začni minimálním výběrem binárek. Nespouštěj celý workspace v release režimu.
 3. Po změně aktualizuj issue, uveď revize obou repozitářů, test a zbývající omezení. Jeden commit řeší jednu věc. Před pushem zkontroluj remote. Čísla issues jsou v každém projektu jiná.
 
@@ -31,6 +31,7 @@ cd ~/Projects/chimera-olo-vnc
 export OLO_SRC="$HOME/Projects/olo"
 scripts/with-wayvnc
 scripts/with-wayvnc --rfb
+scripts/with-wayvnc --interactive
 scripts/with-wayvnc --input-check
 ```
 
@@ -48,11 +49,15 @@ Ověřeno s WayVNC 0.10.2, neatvnc 1.0.1 a aml 1.0.0. Olo vytvořilo virtuální
 
 ## Vstup a izolace (#4–5)
 
-První volbou je ponechat WayVNC a v samostatné změně forku Olo prozkoumat podporu protokolu wlr-virtual-pointer. Začni v `crates/app_server/src/state.rs`, `input_handler.rs`, `headless.rs` a u registrace globálů v používané verzi Smithay. Zkontroluj i `crates/wlproxy` a `crates/session/src/lib.rs`.
+Olo bez úprav zvládlo vstup přes OwnInput a Synthetic. Přidání virtuální myši do kompozitoru by vyžadovalo nové omezení přístupu. Proto pokračuj s adaptérem. WayVNC zůstane v režimu pouze pro čtení.
 
-- Nejprve navrhni, jak povolit ovládání jen důvěryhodnému backendu v dedikovaném headless sezení. Pouhá znalost jména přímého socketu neprokazuje identitu klienta. Zvaž privátní předaný deskriptor nebo oddělení procesů. Nové oprávnění nesmí získat běžní klienti ani skutečná plocha.
-- Převáděj souřadnice na konkrétní výstup. Ověř okraje, škálování, pohyb, tlačítka, scroll a uvolnění při výpadku. Pokud izolace nejde zajistit, před dalším vývojem porovnej adaptér využívající lokální OwnInput a Synthetic. Nevystavuj obecné IPC klientovi po síti.
-- Rozšiř test RFB o události klávesnice a myši. Zadej kontrolní text do Terminalu vzdáleně a ověř výsledek na ploše. Nepoužívej pro toto ověření tsession type, protože tím obejdeš VNC. Přidej negativní test běžného klienta.
+`scripts/input_probe.py` přijímá přes socketpair testovací RFB 3.8. Obraz přeposílá z WayVNC. Pro každého klienta otevře vlastní IPC spojení s Olo a pošle OwnInput. Ze zpráv KeyEvent a PointerEvent sestavuje události Synthetic. Olo při uzavření IPC uvolní držený vstup. Test vyžaduje tři spojení do stejného sezení.
+
+1. Klient táhne myší a odpojí se bez puštění tlačítka.
+2. Další klient drží Shift a odpojí se.
+3. Poslední klient klikne, otočí kolečkem a odešle vnc42 a Enter. Test čte záznam SGR z Terminalu, kontroluje polohy, uvolnění i přesný text.
+
+Sonda podporuje pouze vlastní raw klient, malou část US klávesnice a 1280 × 800 při 1×. Nikdy ji nevystavuj do sítě. Python a Pillow zůstanou v testech. Pro runtime ověř nativní adaptér s existující implementací RFB, která řeší vyjednání formátů a autentizaci. Ponech izolovaný IPC kanál pro jednoho klienta. Před odesláním vstupu ověř autentizaci. Otestuj běžný VNC klient, dlouhou nečinnost, odpojení během přenosu, různé rozměry, modifikátory a českou klávesnici. Unit test odmítá neočekávanou zprávu, ale neověřuje izolaci mezi procesy.
 
 ## Postup pro minimální image (#6–9, #22)
 
