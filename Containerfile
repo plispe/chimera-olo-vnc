@@ -44,8 +44,10 @@ ENTRYPOINT ["/opt/olo/session.sh"]
 # Python unpacks the archive. The base has no tar.
 FROM runtime-deps AS novnc
 ARG NOVNC NOVNC_SHA
-ADD --checksum=sha256:${NOVNC_SHA} https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v${NOVNC} /novnc.tar.gz
-RUN mkdir -p /src /out && python3 -m tarfile -e /novnc.tar.gz /src && cd "/src/noVNC-${NOVNC}" && \
+# Checked below: Podman 4 has no ADD --checksum.
+ADD https://codeload.github.com/novnc/noVNC/tar.gz/refs/tags/v${NOVNC} /novnc.tar.gz
+RUN echo "${NOVNC_SHA}  /novnc.tar.gz" | sha256sum -c - && \
+    mkdir -p /src /out && python3 -m tarfile -e /novnc.tar.gz /src && cd "/src/noVNC-${NOVNC}" && \
     cp -R core vendor LICENSE.txt /out/
 
 # Desktop and browser access in one container. See packaging/web.snapshot.
