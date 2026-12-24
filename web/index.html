@@ -6,6 +6,8 @@
 <style>
 body { margin:0; background:#18202a; color:white; font:16px system-ui }
 main { height:100dvh }
+/* The raw RFB adapter sends no cursor shape. Override noVNC's inline cursor: none. */
+main canvas { cursor: default !important }
 p { position:absolute; top:40%; width:100%; text-align:center }
 </style>
 <main></main><p>Connecting to Olo…</p>
